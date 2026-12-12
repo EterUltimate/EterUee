@@ -100,6 +100,8 @@ internal class PhoneUseTask(
     private suspend fun showStopButton() {
         val button = Button(context, null, android.R.attr.buttonStyle).apply {
             isAllCaps = false
+            // The Activity is in the background while the user-approved task runs.
+            keepScreenOn = true
             setOnClickListener {
                 declined = true
                 generation.cancel(CancellationException("Phone Use stopped by the user"))

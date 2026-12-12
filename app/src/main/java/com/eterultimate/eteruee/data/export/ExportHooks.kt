@@ -3,6 +3,9 @@
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.widget.Toast
+import com.eterultimate.eteruee.R
+import kotlinx.coroutines.CancellationException
 import androidx.activity.compose.ManagedActivityResultLauncher
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -63,13 +66,17 @@ class ExporterState<T>(
     }
 
     internal fun writeToUri(uri: Uri) {
-        scope.launch(Dispatchers.IO) {
-            // 部分设备 SAF 打开输出流会抛异常导致崩溃 (rikkahub 79f4b6fb2)
-            runCatching {
-                context.contentResolver.openOutputStream(uri)?.use { output ->
-                    output.write(value.toByteArray())
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    val stream = checkNotNull(context.contentResolver.openOutputStream(uri))
+                    stream.use { it.write(value.toByteArray()) }
                 }
-            }.onFailure { it.printStackTrace() }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                Toast.makeText(context, R.string.mermaid_export_failed, Toast.LENGTH_LONG).show()
+            }
         }
     }
 }

@@ -17,6 +17,12 @@ import com.eterultimate.eteruee.ai.util.json
 import kotlin.time.Clock
 import kotlin.uuid.Uuid
 
+// Signed provider blocks must remain byte-for-byte intact when the next delta arrives.
+private fun UIMessagePart.isSealedBlock(): Boolean = metadata?.let {
+    "signature" in it || "thoughtSignature" in it || "redactedData" in it ||
+        "interactionsSignature" in it || "interactionsStep" in it
+} == true
+
 // 公共消息抽象, 具体的Provider实现会转换为API接口需要的DTO
 @Serializable
 data class UIMessage(
@@ -33,6 +39,9 @@ data class UIMessage(
     // 请求期间生成的内部消息；该标记仅在内存中使用
     @Transient
     val isSynthetic: Boolean = false,
+    val lastUsage: TokenUsage? = null,
+    val stepCount: Int = 0,
+    val isContextCheckpoint: Boolean = false,
 ) {
     private fun appendChunk(chunk: MessageChunk): UIMessage {
         val choice = chunk.choices.getOrNull(0)
@@ -43,13 +52,18 @@ data class UIMessage(
                 when (deltaPart) {
                     is UIMessagePart.Text -> {
                         // Skip empty text deltas
-                        if (deltaPart.text.isEmpty()) {
+                        if (deltaPart.text.isEmpty() && deltaPart.metadata == null) {
                             acc
                         } else {
                             val lastPart = acc.lastOrNull()
-                            if (lastPart is UIMessagePart.Text) {
+                            if (lastPart is UIMessagePart.Text && !lastPart.isSealedBlock() &&
+                                deltaPart.metadata?.containsKey("interactionsStep") != true
+                            ) {
                                 // Append to the last Text part
-                                acc.dropLast(1) + lastPart.copy(text = lastPart.text + deltaPart.text)
+                                acc.dropLast(1) + lastPart.copy(
+                                    text = lastPart.text + deltaPart.text,
+                                    metadata = deltaPart.metadata ?: lastPart.metadata
+                                )
                             } else {
                                 // Create new Text part
                                 acc + deltaPart
@@ -90,7 +104,9 @@ data class UIMessage(
                             acc
                         } else {
                             val lastPart = acc.lastOrNull()
-                            if (lastPart is UIMessagePart.Reasoning) {
+                            if (lastPart is UIMessagePart.Reasoning && !lastPart.isSealedBlock() &&
+                                deltaPart.metadata?.containsKey("redactedData") != true
+                            ) {
                                 // Append to the last Reasoning part
                                 acc.dropLast(1) + UIMessagePart.Reasoning(
                                     reasoning = lastPart.reasoning + deltaPart.reasoning,
@@ -134,10 +150,7 @@ data class UIMessage(
                         }
                     }
 
-                    else -> {
-                        println("delta part append not supported: $deltaPart")
-                        acc
-                    }
+                    else -> acc
                 }
             }
             // Handle Reasoning End

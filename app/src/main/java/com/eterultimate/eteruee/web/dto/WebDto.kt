@@ -199,6 +199,9 @@ data class MessageDto(
     val finishedAt: String? = null,
     val modelId: String? = null,
     val usage: TokenUsage? = null,
+    val lastUsage: TokenUsage? = null,
+    val stepCount: Int = 0,
+    val isContextCheckpoint: Boolean = false,
     val translation: String? = null
 )
 
@@ -349,6 +352,9 @@ fun UIMessage.toDto() = MessageDto(
     finishedAt = finishedAt?.toString(),
     modelId = modelId?.toString(),
     usage = usage,
+    lastUsage = lastUsage,
+    stepCount = stepCount,
+    isContextCheckpoint = isContextCheckpoint,
     translation = translation
 )
 

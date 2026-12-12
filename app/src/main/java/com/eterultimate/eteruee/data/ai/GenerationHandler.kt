@@ -22,6 +22,7 @@ import kotlinx.serialization.json.put
 import com.eterultimate.eteruee.ai.core.MessageRole
 import com.eterultimate.eteruee.ai.core.Tool
 import com.eterultimate.eteruee.ai.core.merge
+import com.eterultimate.eteruee.ai.ui.RequestUsage
 import com.eterultimate.eteruee.ai.provider.CustomBody
 import com.eterultimate.eteruee.ai.provider.Model
 import com.eterultimate.eteruee.ai.provider.Provider
@@ -111,7 +112,6 @@ class GenerationHandler(
             Log.i(TAG, "streamText: start step #$stepIndex (${model.id})")
 
             val toolsInternal = buildList {
-                Log.i(TAG, "generateInternal: build tools($assistant)")
                 if (assistant.enableMemory == true) {
                     val memoryAssistantId = if (assistant.useGlobalMemory) {
                         MemoryRepository.GLOBAL_MEMORY_ID
@@ -446,6 +446,7 @@ class GenerationHandler(
                 var retryCount = 0
 
                 while (true) {
+                    val requestUsage = RequestUsage(responseBaseMessages.last())
                     var attemptMessages = responseBaseMessages
                     try {
                         providerImpl.streamText(
@@ -458,14 +459,8 @@ class GenerationHandler(
                                     processingStatus.value = null
                                 }
                                 attemptMessages = attemptMessages.handleMessageChunk(chunk = chunk, model = model)
-                                chunk.usage?.let { usage ->
-                                    attemptMessages = attemptMessages.mapIndexed { index, message ->
-                                        if (index == attemptMessages.lastIndex) {
-                                            message.copy(usage = message.usage.merge(usage))
-                                        } else {
-                                            message
-                                        }
-                                    }
+                                attemptMessages = attemptMessages.updateLastAssistant { message ->
+                                    requestUsage.applyTo(message, chunk.usage)
                                 }
                                 onUpdateMessages(attemptMessages)
                             } catch (error: CancellationException) {
@@ -500,17 +495,9 @@ class GenerationHandler(
                         params = params,
                     )
                 }
-                messages = messages.handleMessageChunk(chunk = chunk, model = model)
-                chunk.usage?.let { usage ->
-                    messages = messages.mapIndexed { index, message ->
-                        if (index == messages.lastIndex) {
-                            message.copy(
-                                usage = message.usage.merge(usage)
-                            )
-                        } else {
-                            message
-                        }
-                    }
+                val requestUsage = RequestUsage(messages.lastOrNull())
+                messages = messages.handleMessageChunk(chunk = chunk, model = model).updateLastAssistant { message ->
+                    requestUsage.applyTo(message, chunk.usage)
                 }
                 onUpdateMessages(messages)
             }

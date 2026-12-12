@@ -5,6 +5,9 @@ import { useTranslation } from "react-i18next";
 import {
   ArrowDown,
   ArrowUp,
+  ChevronDown,
+  ChevronUp,
+  Package,
   ChevronLeft,
   ChevronRight,
   Clock3,
@@ -14,6 +17,7 @@ import {
   GitFork,
   Pencil,
   RefreshCw,
+  Repeat,
   Trash2,
   Zap,
 } from "lucide-react";
@@ -71,6 +75,8 @@ function hasRenderablePart(part: UIMessagePart): boolean {
       return part.reasoning.trim().length > 0;
     case "tool":
       return true;
+    case "notice":
+      return false;
   }
 }
 
@@ -90,6 +96,8 @@ function formatPartForCopy(part: UIMessagePart, t: TFunction): string | null {
       return part.reasoning;
     case "tool":
       return `[${t("chat_message.copy_tool")}] ${part.toolName}`;
+    case "notice":
+      return null;
   }
 }
 
@@ -126,26 +134,39 @@ function getDurationMs(createdAt: string, finishedAt?: string | null): number | 
   return end - start;
 }
 
-function getNerdStats(
-  usage: TokenUsage,
-  createdAt: string,
-  finishedAt: string | null | undefined,
-  t: TFunction,
-) {
-  const stats: Array<{ key: string; icon: React.ReactNode; label: string }> = [];
+// 多轮工具调用时 usage 是各步累计值：输入只显示最后一次请求的（即上下文占用），
+// 累计输入放在悬停提示里；输出和速度仍按累计值算
+function getNerdStats(message: MessageDto, usage: TokenUsage, t: TFunction) {
+  const { createdAt, finishedAt, generationTimeMs } = message;
+  // 没有 lastUsage 的旧消息退回用累计值
+  const lastUsage = message.lastUsage ?? usage;
+  const steps = message.stepCount ?? 1;
+  const stats: Array<{ key: string; icon: React.ReactNode; label: string; title?: string }> = [];
+
+  if (steps > 1) {
+    stats.push({
+      key: "steps",
+      icon: <Repeat className="size-3" />,
+      label: t("chat_message.step_count", { count: steps }),
+    });
+  }
 
   stats.push({
     key: "prompt",
     icon: <ArrowUp className="size-3" />,
     label:
-      usage.cachedTokens > 0
+      lastUsage.cachedTokens > 0
         ? t("chat_message.prompt_tokens_with_cache", {
-            promptTokens: formatNumber(usage.promptTokens),
-            cachedTokens: formatNumber(usage.cachedTokens),
+            promptTokens: formatNumber(lastUsage.promptTokens),
+            cachedTokens: formatNumber(lastUsage.cachedTokens),
           })
         : t("chat_message.prompt_tokens", {
-            promptTokens: formatNumber(usage.promptTokens),
+            promptTokens: formatNumber(lastUsage.promptTokens),
           }),
+    title:
+      steps > 1
+        ? t("chat_message.total_prompt_tokens", { value: formatNumber(usage.promptTokens) })
+        : undefined,
   });
 
   stats.push({
@@ -156,7 +177,7 @@ function getNerdStats(
     }),
   });
 
-  const durationMs = getDurationMs(createdAt, finishedAt);
+  const durationMs = generationTimeMs ?? getDurationMs(createdAt, finishedAt);
   if (durationMs && usage.completionTokens > 0) {
     const durationSeconds = durationMs / 1000;
     const tps = usage.completionTokens / durationSeconds;
@@ -491,7 +512,7 @@ const ChatMessageNerdLineRow = React.memo(({
     return null;
   }
 
-  const stats = getNerdStats(message.usage, message.createdAt, message.finishedAt, t);
+  const stats = getNerdStats(message, message.usage, t);
   if (stats.length === 0) return null;
 
   return (
@@ -502,11 +523,96 @@ const ChatMessageNerdLineRow = React.memo(({
       )}
     >
       {stats.map((item) => (
-        <div key={item.key} className="inline-flex items-center gap-1">
+        <div key={item.key} className="inline-flex items-center gap-1" title={item.title}>
           {item.icon}
           <span>{item.label}</span>
         </div>
       ))}
+    </div>
+  );
+});
+
+const ChatMessageContextCheckpoint = React.memo(({
+  message,
+  onEdit,
+  onDelete,
+}: {
+  message: MessageDto;
+  onEdit?: (message: MessageDto) => void | Promise<void>;
+  onDelete?: (messageId: string) => void | Promise<void>;
+}) => {
+  const { t } = useTranslation("message");
+  const [expanded, setExpanded] = React.useState(false);
+  const [deleting, setDeleting] = React.useState(false);
+
+  const handleDelete = React.useCallback(async () => {
+    if (!onDelete) return;
+
+    const confirmed = window.confirm(t("chat_message.context_checkpoint_delete_confirm"));
+    if (!confirmed) return;
+
+    setDeleting(true);
+    try {
+      await onDelete(message.id);
+    } finally {
+      setDeleting(false);
+    }
+  }, [message.id, onDelete, t]);
+
+  return (
+    <div className="flex w-full flex-col gap-2" data-message-role="context-checkpoint">
+      <button
+        aria-expanded={expanded}
+        className="flex w-full items-center gap-2 py-2 text-xs text-muted-foreground hover:text-foreground"
+        onClick={() => setExpanded((value) => !value)}
+        type="button"
+      >
+        <span className="h-px flex-1 bg-border" />
+        <Package className="size-3.5" />
+        <span>{t("chat_message.context_checkpoint")}</span>
+        {expanded ? <ChevronUp className="size-3.5" /> : <ChevronDown className="size-3.5" />}
+        <span className="h-px flex-1 bg-border" />
+      </button>
+
+      {expanded && (
+        <div className="flex flex-col gap-2 rounded-lg bg-muted px-4 py-3 text-sm">
+          <p className="text-xs text-muted-foreground">{t("chat_message.context_checkpoint_hint")}</p>
+          <MessageParts parts={message.parts} />
+          {(onEdit || onDelete) && (
+            <div className="flex justify-end gap-1">
+              {onEdit && (
+                <Button
+                  disabled={deleting}
+                  onClick={() => {
+                    void onEdit(message);
+                  }}
+                  size="xs"
+                  type="button"
+                  variant="ghost"
+                >
+                  <Pencil className="size-3.5" />
+                  {t("chat_message.edit")}
+                </Button>
+              )}
+              {onDelete && (
+                <Button
+                  className="text-destructive hover:text-destructive"
+                  disabled={deleting}
+                  onClick={() => {
+                    void handleDelete();
+                  }}
+                  size="xs"
+                  type="button"
+                  variant="ghost"
+                >
+                  <Trash2 className="size-3.5" />
+                  {t("chat_message.delete")}
+                </Button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 });
@@ -537,6 +643,15 @@ export const ChatMessage = React.memo(({
     },
     [citationUrlMap],
   );
+
+  if (message.isContextCheckpoint) {
+    return <ChatMessageContextCheckpoint message={message} onEdit={onEdit} onDelete={onDelete} />;
+  }
+
+  // 运行时通知单独开一轮时存成 user 消息，网页端不展示通知，这里不留空气泡
+  if (isUser && message.parts.length > 0 && !hasMessageContent) {
+    return null;
+  }
 
   return (
     <div

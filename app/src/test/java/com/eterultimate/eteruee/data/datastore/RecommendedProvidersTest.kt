@@ -11,6 +11,11 @@ import org.junit.Test
 
 class RecommendedProvidersTest {
     @Test
+    fun newInstallUsesOnlySystemTtsByDefault() {
+        assertEquals(listOf(DEFAULT_SYSTEM_TTS_ID), DEFAULT_TTS_PROVIDERS.map { it.id })
+    }
+
+    @Test
     fun duplicateFavoritesPreserveOrderAndIncludeDedicatedMediaModels() {
         val provider = RECOMMENDED_PROVIDERS.single { it.id == SEAN_AI_PROVIDER_ID }
         val media = com.eterultimate.eteruee.mediagen.provider.MediaGenerationProviderSetting.ApiMart()

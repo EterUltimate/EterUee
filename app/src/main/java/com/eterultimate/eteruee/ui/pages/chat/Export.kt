@@ -48,6 +48,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,6 +61,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -156,6 +158,7 @@ fun ChatExportSheet(
     selectedMessages: List<UIMessage>
 ) {
     val context = LocalContext.current
+    val resources by rememberUpdatedState(LocalResources.current)
     val toaster = LocalToaster.current
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
@@ -168,7 +171,7 @@ fun ChatExportSheet(
 
     fun reportFailure(error: Throwable) {
         if (error is CancellationException) throw error
-        toaster.show(context.getString(R.string.chat_page_export_failed, error.message.orEmpty()), type = ToastType.Error)
+        toaster.show(resources.getString(R.string.chat_page_export_failed, error.message.orEmpty()), type = ToastType.Error)
     }
 
     fun onSaveDocumentResult(uri: Uri?) {
@@ -183,7 +186,7 @@ fun ChatExportSheet(
                     output.use { out -> source.inputStream().use { it.copyTo(out) } }
                     uri.displayName(context) ?: source.name
                 }
-                toaster.show(context.getString(R.string.chat_page_export_success, displayName), type = ToastType.Success)
+                toaster.show(resources.getString(R.string.chat_page_export_success, displayName), type = ToastType.Success)
             } catch (error: Exception) {
                 reportFailure(error)
             } finally {
@@ -232,8 +235,8 @@ fun ChatExportSheet(
                         val activity = checkNotNull(context.getActivity())
                         val saved = withContext(Dispatchers.IO) { context.exportImageFile(activity, file, file.name) }
                         file.delete()
-                        check(saved) { context.getString(R.string.media_creation_page_gallery_write_failed) }
-                        toaster.show(context.getString(R.string.chat_page_export_success, file.name), type = ToastType.Success)
+                        check(saved) { resources.getString(R.string.media_creation_page_gallery_write_failed) }
+                        toaster.show(resources.getString(R.string.chat_page_export_success, file.name), type = ToastType.Success)
                     }
                 }
                 onDismissRequest()

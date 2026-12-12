@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="sync_shell_workspace">مساحة العمل</string>
+  <string name="sync_shell_running_notification">أوامر تعمل في الخلفية: %1$d</string>
+  <string name="sync_shell_tasks">المهام في الخلفية: %1$d قيد التشغيل</string>
+  <string name="sync_shell_completed">اكتمل</string>
+  <string name="sync_shell_stop">إيقاف</string>
+  <string name="sync_shell_remove">إزالة</string>
+  <string name="sync_shell_ssh_jump">الاتصال عبر مضيف عبور</string>
+  <string name="sync_shell_ssh_changed">تم تغيير مفتاح المضيف</string>
+</resources>

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="sync_shell_workspace">Рабочая область</string>
+  <string name="sync_shell_running_notification">Выполняются фоновые команды: %1$d</string>
+  <string name="sync_shell_tasks">Фоновые задачи: %1$d в работе</string>
+  <string name="sync_shell_completed">Завершено</string>
+  <string name="sync_shell_stop">Остановить</string>
+  <string name="sync_shell_remove">Удалить</string>
+  <string name="sync_shell_ssh_jump">Подключаться через промежуточный хост</string>
+  <string name="sync_shell_ssh_changed">Ключ хоста изменён</string>
+</resources>

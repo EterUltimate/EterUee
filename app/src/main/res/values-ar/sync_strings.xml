@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="chat_page_voice_retry">إعادة المحاولة</string>
+  <string name="chat_page_compress_checkpoint_title">تم ضغط الرسائل السابقة في ملخص</string>
+  <string name="chat_page_compress_checkpoint_hint">الرسائل فوق هذا الخط لم تعد تُرسل إلى النموذج؛ هذا الملخص يحل محلها. احذف الملخص لإرسال السجل الكامل مرة أخرى.</string>
+  <string name="chat_page_compress_blocked_generating">أوقف التوليد قبل ضغط السياق</string>
+  <string name="chat_page_compress_nothing_to_compress">لا توجد رسائل جديدة لضغطها منذ آخر ملخّص</string>
+  <string name="chat_page_compress_handle_pending_tools">عالج استدعاءات الأدوات المعلّقة قبل الضغط</string>
+  <string name="chat_page_compress_tool_call_response">حاول النموذج استدعاء أداة بدلاً من كتابة الملخّص. يُرجى المحاولة مرة أخرى.</string>
+  <string name="chat_page_compress_conversation_changed">تغيّرت المحادثة أثناء الضغط. يرجى المحاولة مرة أخرى.</string>
+  <string name="setting_display_page_enable_quote_highlight_title">تمييز النص المقتبس</string>
+  <string name="setting_display_page_enable_quote_highlight_desc">تلوين النص داخل علامات الاقتباس بلون السمة لإبراز حوار الشخصيات</string>
+  <string name="history_page_select">تحديد</string>
+  <string name="history_page_selected_count">تم تحديد %1$d</string>
+  <string name="history_page_exit_selection">إنهاء التحديد</string>
+  <string name="history_page_delete_selected_text">سيتم حذف %1$d من المحادثات المحددة. لا يمكن التراجع عن ذلك.</string>
+  <string name="chat_page_conversation_map">خريطة المحادثة</string>
+  <string name="setting_display_page_auto_compress_title">ضغط السياق تلقائيًا</string>
+  <string name="setting_display_page_auto_compress_desc">بعد الرد، يتم ضغط السجل تلقائيًا إلى ملخص عندما يتجاوز استخدام السياق النسبة المحددة</string>
+  <string name="setting_display_page_auto_compress_threshold_title">نسبة التفعيل</string>
+  <string name="setting_display_page_auto_compress_threshold_desc">بالنسبة إلى نافذة سياق نموذج الدردشة</string>
+  <string name="error_title_auto_compress">فشل الضغط التلقائي</string>
+  <string name="setting_display_page_split_assistant_bubble_title">تقسيم الفقاعات حسب الفقرة</string>
+  <string name="setting_display_page_split_assistant_bubble_desc">إظهار كل فقرة من رد المساعد في فقاعة منفصلة</string>
+  <string name="setting_display_page_chat_scroll_mode_title">بعد الإرسال</string>
+  <string name="setting_display_page_chat_scroll_mode_desc">أبقِ رسالتك في الأعلى، أو تابع الرد بالتمرير</string>
+  <string name="setting_display_page_chat_scroll_mode_pin">تثبيت رسالتي</string>
+  <string name="setting_display_page_chat_scroll_mode_follow">متابعة الرد</string>
+  <string name="setting_display_page_chain_of_thought_style_title">نمط التفكير &amp; خطوات الأدوات</string>
+  <string name="setting_display_page_chain_of_thought_style_text">نص</string>
+  <string name="setting_display_page_swipe_to_conversation_map_title">اسحب لليسار لعرض خريطة المحادثة</string>
+  <string name="setting_display_page_swipe_to_conversation_map_desc">اسحب لليسار في صفحة الدردشة لفتح خريطة المحادثة. أوقف التفعيل لتجنب فتحها عن غير قصد أثناء تمرير الصيغ أو التعليمات البرمجية</string>
+  <string name="home_page_tab_conversations">المحادثات</string>
+  <string name="home_page_tab_assistants">المساعدون</string>
+  <string name="home_page_replying">جارٍ الرد…</string>
+  <string name="home_page_empty_hint">اضغط على الزر أسفل اليمين لبدء محادثتك الأولى</string>
+  <string name="home_page_detail_placeholder">اختر محادثة للبدء</string>
+  <string name="home_page_choose_assistant">اختر مساعدًا</string>
+  <string name="profile_page_tools">أدوات</string>
+  <string name="setting_page_im_mode">وضع المراسلة الفورية</string>
+  <string name="setting_page_im_mode_desc">عرض جميع الدردشات على الشاشة الرئيسية بدلاً من فصلها حسب المساعد</string>
+</resources>

@@ -505,7 +505,7 @@ class LinuxEnvironmentManager(
                         entry.isSymbolicLink -> {
                             target.parentFile?.mkdirs()
                             runCatching {
-                                java.nio.file.Files.createSymbolicLink(target.toPath(), java.nio.file.Path.of(entry.linkName))
+                                java.nio.file.Files.createSymbolicLink(target.toPath(), java.nio.file.Paths.get(entry.linkName))
                             }.onFailure {
                                 File(target.parentFile, "${target.name}.symlink").writeText(entry.linkName, Charsets.UTF_8)
                             }
@@ -574,7 +574,7 @@ class LinuxEnvironmentManager(
                     entry.isSymbolicLink -> {
                         target.parentFile?.mkdirs()
                         runCatching {
-                            java.nio.file.Files.createSymbolicLink(target.toPath(), java.nio.file.Path.of(entry.linkName))
+                            java.nio.file.Files.createSymbolicLink(target.toPath(), java.nio.file.Paths.get(entry.linkName))
                         }.onFailure {
                             File(target.parentFile, "${target.name}.symlink").writeText(entry.linkName, Charsets.UTF_8)
                         }

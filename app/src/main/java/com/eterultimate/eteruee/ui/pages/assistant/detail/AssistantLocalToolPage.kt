@@ -25,6 +25,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -85,6 +86,7 @@ private fun AssistantLocalToolContent(
     onUpdate: (Assistant) -> Unit
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val toaster = LocalToaster.current
     val permissionRequiredText =
         stringResource(R.string.assistant_page_local_tools_screen_time_permission_required)
@@ -103,7 +105,7 @@ private fun AssistantLocalToolContent(
         if (enabled && option == LocalToolOption.PhoneUse) {
             if (!Settings.canDrawOverlays(context)) {
                 toaster.show(
-                    message = context.getString(R.string.assistant_page_local_tools_phone_use_floating_window_required),
+                    message = resources.getString(R.string.assistant_page_local_tools_phone_use_floating_window_required),
                     type = ToastType.Warning,
                 )
                 val intent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))
@@ -116,7 +118,7 @@ private fun AssistantLocalToolContent(
                 } else {
                     R.string.assistant_page_local_tools_phone_use_enable_service
                 }
-                toaster.show(message = context.getString(message), type = ToastType.Warning)
+                toaster.show(message = resources.getString(message), type = ToastType.Warning)
                 runCatching { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
                 return
             }

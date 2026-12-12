@@ -59,6 +59,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -69,6 +70,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import com.eterultimate.eteruee.ui.pages.setting.components.MediaSettingsButton
@@ -567,6 +569,7 @@ private fun ImageGalleryScreen(
 ) {
     val generatedImages = vm.generatedImages.collectAsLazyPagingItems()
     val context = LocalContext.current
+    val resources by rememberUpdatedState(LocalResources.current)
     val filesManager: FilesManager = koinInject()
     val clipboardManager = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
@@ -783,12 +786,12 @@ private fun ImageGalleryScreen(
                                                                 filesManager.saveMessageImage(context, "file://${it.filePath}")
                                                             }
                                                             toaster.show(
-                                                                message = context.getString(R.string.imggen_page_image_saved_success),
+                                                                message = resources.getString(R.string.imggen_page_image_saved_success),
                                                                 type = ToastType.Success
                                                             )
                                                         } catch (e: Exception) {
                                                             toaster.show(
-                                                                message = context.getString(
+                                                                message = resources.getString(
                                                                     R.string.imggen_page_save_failed,
                                                                     e.message
                                                                 ),

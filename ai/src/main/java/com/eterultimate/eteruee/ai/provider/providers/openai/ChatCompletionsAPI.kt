@@ -250,6 +250,23 @@ class ChatCompletionsAPI(
         // trySend 在缓冲满时会静默丢弃 delta，导致回复中间缺字 (#1295)，因此缓冲必须无界
     }.buffer(Channel.UNLIMITED).flowOn(Dispatchers.IO)
 
+    // GLM 5.3+ always reasons. A proxy may prefix the backend model with its organization.
+    private val glmVersion = Regex("""^glm-(\d+)\.(\d+)(?:[-_].*)?$""", RegexOption.IGNORE_CASE)
+
+    private fun glmEffort(level: ReasoningLevel): String? = when (level) {
+        ReasoningLevel.OFF, ReasoningLevel.AUTO -> null
+        ReasoningLevel.LOW -> "low"
+        ReasoningLevel.MAX -> "max"
+        else -> "high"
+    }
+
+    private fun hasFixedGlmReasoning(modelId: String): Boolean {
+        val match = glmVersion.matchEntire(modelId.substringAfterLast('/')) ?: return false
+        val major = match.groupValues[1].toIntOrNull() ?: return false
+        val minor = match.groupValues[2].toIntOrNull() ?: return false
+        return major > 5 || major == 5 && minor >= 3
+    }
+
     private fun buildChatCompletionRequest(
         messages: List<UIMessage>,
         params: TextGenerationParams,
@@ -370,6 +387,11 @@ class ChatCompletionsAPI(
                         put("enable_thinking", level.isEnabled)
                     }
 
+                    (host.matchesHostOrSubdomain("open.bigmodel.cn") || host.matchesHostOrSubdomain("api.z.ai")) &&
+                        hasFixedGlmReasoning(params.model.modelId) -> {
+                        glmEffort(level)?.let { put("reasoning_effort", it) }
+                    }
+
                     host.matchesHostOrSubdomain("open.bigmodel.cn") -> {
                         put("thinking", buildJsonObject {
                             put("type", if (!level.isEnabled) "disabled" else "enabled")
@@ -430,6 +452,10 @@ class ChatCompletionsAPI(
                         if (level != ReasoningLevel.AUTO) {
                             put("reasoning_effort", level.effort)
                         }
+                    }
+
+                    hasFixedGlmReasoning(params.model.modelId) -> {
+                        glmEffort(level)?.let { put("reasoning_effort", it) }
                     }
 
                     else -> {

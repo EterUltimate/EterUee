@@ -1,6 +1,7 @@
 package com.eterultimate.eteruee.roleplay.domain.service
 
 import com.eterultimate.eteruee.ai.core.Tool
+import com.eterultimate.eteruee.ai.core.ReasoningLevel
 import com.eterultimate.eteruee.ai.provider.Model
 import com.eterultimate.eteruee.roleplay.data.model.ChatMessage
 import com.eterultimate.eteruee.roleplay.data.model.CompletionMode
@@ -10,6 +11,13 @@ import com.eterultimate.eteruee.roleplay.data.model.WorldInfoEntry
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+
+private val geminiHighLimit = Regex("""^gemini-4(?:\.\d+)?-(argon|carbon)(?:[-_].*)?$""", RegexOption.IGNORE_CASE)
+
+internal fun effectiveReasoningLevel(modelId: String, requested: ReasoningLevel): ReasoningLevel {
+    if (requested != ReasoningLevel.XHIGH && requested != ReasoningLevel.MAX) return requested
+    return if (geminiHighLimit.matches(modelId.substringAfterLast('/'))) ReasoningLevel.HIGH else requested
+}
 
 class RoleplayComposer(
     private val characters: CharacterService,
@@ -61,7 +69,7 @@ class RoleplayComposer(
         }
         val trimmed = if (budget != null) assembled.fitHistory(history, budget, counter) else assembled
         trimmed.copy(
-            request = trimmed.request.copy(reasoningLevel = settings.reasoningLevel),
+            request = trimmed.request.copy(reasoningLevel = effectiveReasoningLevel(model.modelId, settings.reasoningLevel)),
             completionMode = settings.completionMode
         )
     }

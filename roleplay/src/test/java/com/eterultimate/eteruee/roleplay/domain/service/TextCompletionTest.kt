@@ -1,5 +1,6 @@
 package com.eterultimate.eteruee.roleplay.domain.service
 
+import com.eterultimate.eteruee.ai.core.ReasoningLevel
 import com.eterultimate.eteruee.ai.provider.Model
 import com.eterultimate.eteruee.ai.sdk.StreamTextRequest
 import com.eterultimate.eteruee.ai.ui.UIMessage
@@ -10,6 +11,13 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class TextCompletionTest {
+    @Test fun xhighIsCappedOnlyOnModelsThatStopAtHigh() {
+        assertEquals(ReasoningLevel.XHIGH, effectiveReasoningLevel("gemini-4-hydrogen", ReasoningLevel.XHIGH))
+        assertEquals(ReasoningLevel.HIGH, effectiveReasoningLevel("google/gemini-4-carbon", ReasoningLevel.XHIGH))
+        assertEquals(ReasoningLevel.HIGH, effectiveReasoningLevel("gemini-4-argon-preview", ReasoningLevel.MAX))
+        assertEquals(ReasoningLevel.AUTO, effectiveReasoningLevel("gemini-4-carbon", ReasoningLevel.AUTO))
+    }
+
     @Test fun derivesOnlyKnownPathsAndPreservesUserConfiguredPrefix() {
         val root = "https://example.org/local/v1/"
         assertEquals("/local/v1/completions", CompletionMode.GENERIC.endpoint(root).encodedPath)

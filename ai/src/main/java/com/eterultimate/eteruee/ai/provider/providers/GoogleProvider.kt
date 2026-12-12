@@ -75,6 +75,7 @@ import kotlin.time.Clock
 import kotlin.uuid.Uuid
 
 private const val TAG = "GoogleProvider"
+private val nativeToolSchemaModel = Regex("""^gemini-[34](?:\.\d+)?(?:[-_].+)?$""", RegexOption.IGNORE_CASE)
 
 class GoogleProvider(private val client: OkHttpClient, context: Context? = null) : Provider<ProviderSetting.Google> {
     private val keyRoulette = if (context != null) KeyRoulette.lru(context) else KeyRoulette.default()
@@ -176,8 +177,6 @@ class GoogleProvider(private val client: OkHttpClient, context: Context? = null)
         if (providerSetting.usesInteractionsApi()) {
             return@withContext interactionsAPI.generateText(providerSetting, messages, params)
         }
-        val requestBody = buildCompletionRequestBody(messages, params)
-
         val url = buildUrl(
             providerSetting = providerSetting,
             path = if (providerSetting.vertexAI) {
@@ -187,6 +186,7 @@ class GoogleProvider(private val client: OkHttpClient, context: Context? = null)
             }
         )
 
+        val requestBody = buildCompletionRequestBody(messages, params, url.host)
         val request = transformRequest(
             providerSetting = providerSetting,
             request = Request.Builder()
@@ -234,8 +234,6 @@ class GoogleProvider(private val client: OkHttpClient, context: Context? = null)
     ): Flow<MessageChunk> = if (providerSetting.usesInteractionsApi()) {
         interactionsAPI.streamText(providerSetting, messages, params)
     } else callbackFlow {
-        val requestBody = buildCompletionRequestBody(messages, params)
-
         val url = buildUrl(
             providerSetting = providerSetting,
             path = if (providerSetting.vertexAI) {
@@ -245,6 +243,7 @@ class GoogleProvider(private val client: OkHttpClient, context: Context? = null)
             }
         ).newBuilder().addQueryParameter("alt", "sse").build()
 
+        val requestBody = buildCompletionRequestBody(messages, params, url.host)
         val request = transformRequest(
             providerSetting = providerSetting,
             request = Request.Builder()
@@ -363,7 +362,8 @@ class GoogleProvider(private val client: OkHttpClient, context: Context? = null)
 
     internal fun buildCompletionRequestBody(
         messages: List<UIMessage>,
-        params: TextGenerationParams
+        params: TextGenerationParams,
+        host: String? = null,
     ): JsonObject = buildJsonObject {
         // System message if available
         val systemMessage = messages.firstOrNull { it.role == MessageRole.SYSTEM }
@@ -440,6 +440,15 @@ class GoogleProvider(private val client: OkHttpClient, context: Context? = null)
         val useFunctionTools =
             params.tools.isNotEmpty() && params.model.abilities.contains(ModelAbility.TOOL)
         if (useFunctionTools || params.model.tools.isNotEmpty()) {
+            // Keep the older OpenAPI subset on legacy models and third-party gateways.
+            val useNativeSchema = useFunctionTools &&
+                (host == "generativelanguage.googleapis.com" || host == "aiplatform.googleapis.com") &&
+                nativeToolSchemaModel.matches(params.model.modelId.substringAfterLast('/'))
+            if (useNativeSchema && params.model.tools.any { it == BuiltInTools.Search || it == BuiltInTools.UrlContext }) {
+                putJsonObject("toolConfig") {
+                    put("includeServerSideToolInvocations", true)
+                }
+            }
             putJsonArray("tools") {
                 if (useFunctionTools) {
                     add(buildJsonObject {
@@ -448,21 +457,22 @@ class GoogleProvider(private val client: OkHttpClient, context: Context? = null)
                                 add(buildJsonObject {
                                     put("name", JsonPrimitive(tool.name))
                                     put("description", JsonPrimitive(tool.description))
-                                    put(
-                                        key = "parameters",
-                                        element = json.encodeToJsonElement(tool.parameters())
-                                            .removeElements(
+                                    val parameters = tool.parameters()
+                                    if (useNativeSchema) {
+                                        if (parameters != null) {
+                                            put("parametersJsonSchema", json.encodeToJsonElement(parameters))
+                                        }
+                                    } else {
+                                        put(
+                                            "parameters",
+                                            json.encodeToJsonElement(parameters).removeElements(
                                                 listOf(
-                                                    "const",
-                                                    "exclusiveMaximum",
-                                                    "exclusiveMinimum",
-                                                    "format",
-                                                    "additionalProperties",
-                                                    "propertyNames",
-                                                    "enum",
+                                                    "const", "exclusiveMaximum", "exclusiveMinimum",
+                                                    "format", "additionalProperties", "propertyNames", "enum",
                                                 )
                                             )
-                                    )
+                                        )
+                                    }
                                 })
                             }
                         }

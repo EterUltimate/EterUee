@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="chat_page_export_failed">내보내기 실패: %1$s</string>
+  <string name="chat_page_export_include_reasoning">추론 내보내기</string>
+  <string name="media_creation_page_save_to_gallery">갤러리에 저장</string>
+  <string name="media_creation_page_gallery_write_failed">갤러리에 저장할 수 없습니다</string>
+  <string name="chat_request_out_of_memory">요청을 생성할 메모리가 부족합니다. 큰 이미지 몇 개를 삭제하거나 새 대화를 시작해 보세요.</string>
+</resources>

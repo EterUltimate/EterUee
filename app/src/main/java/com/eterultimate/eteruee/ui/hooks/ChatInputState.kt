@@ -7,6 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.eterultimate.eteruee.ai.ui.UIMessagePart
+import com.eterultimate.eteruee.data.model.ChatDraft
 import kotlin.uuid.Uuid
 
 class ChatInputState {
@@ -26,12 +27,33 @@ class ChatInputState {
 
     fun isEditing() = editingMessage != null
 
+    fun toDraft(): ChatDraft = ChatDraft(
+        text = textContent.text.toString(),
+        parts = messageContent,
+        editingMessageId = editingMessage,
+        editingParts = editingParts.takeIf { editingMessage != null },
+    )
+
+    fun restoreDraft(draft: ChatDraft) {
+        textContent.setTextAndPlaceCursorAtEnd(draft.text)
+        messageContent = draft.parts
+        editingMessage = draft.editingMessageId
+        editingParts = draft.editingParts
+        editingAttachmentUrls = draft.editingParts.orEmpty().mapNotNull { it.attachmentUrlOrNull() }.toSet()
+    }
+
     fun setMessageText(text: String) {
         textContent.setTextAndPlaceCursorAtEnd(text)
     }
 
     fun appendText(content: String) {
-        textContent.setTextAndPlaceCursorAtEnd(textContent.text.toString() + content)
+        val current = textContent.text.toString()
+        val text = when {
+            current.isBlank() -> content
+            current.endsWith('\n') -> current + content
+            else -> current + "\n" + content
+        }
+        textContent.setTextAndPlaceCursorAtEnd(text)
     }
 
     fun setContents(contents: List<UIMessagePart>) {

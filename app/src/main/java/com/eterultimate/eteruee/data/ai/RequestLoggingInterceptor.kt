@@ -4,7 +4,7 @@ import com.eterultimate.eteruee.common.android.LogEntry
 import com.eterultimate.eteruee.common.android.Logging
 import okhttp3.Interceptor
 import okhttp3.Response
-import okio.Buffer
+import okhttp3.HttpUrl
 
 class RequestLoggingInterceptor : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
@@ -15,12 +15,7 @@ class RequestLoggingInterceptor : Interceptor {
         val request = chain.request()
         val startTime = System.currentTimeMillis()
 
-        val requestHeaders = request.headers.toMap()
-        val requestBody = request.body?.let { body ->
-            val buffer = Buffer()
-            body.writeTo(buffer)
-            buffer.readUtf8()
-        }
+        val requestHeaders = request.headers.forDiagnosticLog()
 
         val response: Response
         var error: String? = null
@@ -28,14 +23,14 @@ class RequestLoggingInterceptor : Interceptor {
         try {
             response = chain.proceed(request)
         } catch (e: Exception) {
-            error = e.message
+            error = e.javaClass.simpleName
             Logging.logRequest(
                 LogEntry.RequestLog(
                     tag = "HTTP",
-                    url = request.url.toString(),
+                    url = request.url.forDiagnosticLog(),
                     method = request.method,
                     requestHeaders = requestHeaders,
-                    requestBody = requestBody,
+                    requestBody = null,
                     error = error
                 )
             )
@@ -43,15 +38,15 @@ class RequestLoggingInterceptor : Interceptor {
         }
 
         val durationMs = System.currentTimeMillis() - startTime
-        val responseHeaders = response.headers.toMap()
+        val responseHeaders = response.headers.forDiagnosticLog()
 
         Logging.logRequest(
             LogEntry.RequestLog(
                 tag = "HTTP",
-                url = request.url.toString(),
+                url = request.url.forDiagnosticLog(),
                 method = request.method,
                 requestHeaders = requestHeaders,
-                requestBody = requestBody,
+                requestBody = null,
                 responseCode = response.code,
                 responseHeaders = responseHeaders,
                 durationMs = durationMs,
@@ -62,8 +57,11 @@ class RequestLoggingInterceptor : Interceptor {
         return response
     }
 
-    private fun okhttp3.Headers.toMap(): Map<String, String> {
-        return names().associateWith { get(it) ?: "" }
-    }
 }
 
+// Custom provider headers, signed URL paths, query values and payloads can contain credentials.
+internal fun HttpUrl.forDiagnosticLog(): String = redact()
+internal fun okhttp3.Headers.forDiagnosticLog(): Map<String, String> {
+    val safe = setOf("accept", "accept-language", "content-length", "content-type", "date", "retry-after")
+    return names().associateWith { if (it.lowercase() in safe) get(it).orEmpty() else "[redacted]" }
+}

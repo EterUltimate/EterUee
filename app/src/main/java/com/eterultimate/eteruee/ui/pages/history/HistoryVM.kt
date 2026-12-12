@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import com.eterultimate.eteruee.service.ChatService
 import com.eterultimate.eteruee.data.datastore.SettingsStore
 import com.eterultimate.eteruee.data.datastore.getCurrentAssistant
 import com.eterultimate.eteruee.data.model.Conversation
@@ -21,6 +22,7 @@ private const val TAG = "HistoryVM"
 class HistoryVM(
     private val conversationRepo: ConversationRepository,
     private val settingsStore: SettingsStore,
+    private val chatService: ChatService,
 ) : ViewModel() {
     val assistant = settingsStore.settingsFlow
         .map { it.getCurrentAssistant() }
@@ -32,17 +34,15 @@ class HistoryVM(
         Log.e(TAG, "Error: ${it.message}")
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
-    fun deleteConversation(conversation: Conversation) {
+    fun deleteConversations(conversationIds: Collection<Uuid>) {
         viewModelScope.launch {
-            conversationRepo.deleteConversation(conversation)
+            conversationIds.forEach { chatService.deleteConversation(it) }
         }
     }
 
     fun deleteAllConversations() {
-        val assistant = assistant.value ?: return
-        viewModelScope.launch {
-            conversationRepo.deleteConversationOfAssistant(assistant.id)
-        }
+        val activeId = assistant.value?.id ?: return
+        deleteConversations(conversations.value.filter { it.assistantId == activeId }.map { it.id })
     }
 
     fun togglePinStatus(conversationId: Uuid) {
@@ -53,15 +53,4 @@ class HistoryVM(
 
     fun getPinnedConversations(): Flow<List<Conversation>> =
         conversationRepo.getPinnedConversations()
-
-    fun restoreConversation(conversation: Conversation) {
-        viewModelScope.launch {
-            conversationRepo.insertConversation(conversation)
-        }
-    }
-
-    suspend fun getFullConversation(conversationId: Uuid): Conversation? {
-        return conversationRepo.getConversationById(conversationId)
-    }
 }
-

@@ -30,5 +30,7 @@ data class ConversationEntity(
     val lorebookIds: String = "[]",
     @ColumnInfo("folder_id", defaultValue = "")
     val folderId: String = "",
+    @ColumnInfo(name = "preview", defaultValue = "")
+    val preview: String = "",
 )
 

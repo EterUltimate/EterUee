@@ -1,90 +1,94 @@
 package com.eterultimate.eteruee.ui.pages.chat
 
-import androidx.compose.foundation.shape.RoundedCornerShape
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.net.Uri
-import android.widget.Toast
-import me.rerere.hugeicons.HugeIcons
-import me.rerere.hugeicons.stroke.Book02
-import me.rerere.hugeicons.stroke.Book04
-import me.rerere.hugeicons.stroke.Earth
-import me.rerere.hugeicons.stroke.File02
-import me.rerere.hugeicons.stroke.Image02
-import me.rerere.hugeicons.stroke.Search01
-import me.rerere.hugeicons.stroke.Wrench01
+import android.os.Build
+import android.provider.OpenableColumns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.ProvideTextStyle
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
-import androidx.compose.runtime.mutableStateListOf
 import androidx.navigation3.runtime.NavKey
-import com.eterultimate.eteruee.Screen
-import com.eterultimate.eteruee.ui.context.Navigator
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.allowHardware
 import coil3.request.crossfade
 import com.dokar.sonner.ToastType
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonObject
+import com.dokar.sonner.rememberToasterState
+import com.eterultimate.eteruee.R
+import com.eterultimate.eteruee.Screen
 import com.eterultimate.eteruee.ai.core.MessageRole
 import com.eterultimate.eteruee.ai.ui.UIMessage
 import com.eterultimate.eteruee.ai.ui.UIMessagePart
 import com.eterultimate.eteruee.ai.ui.isEmptyUIMessage
 import com.eterultimate.eteruee.ai.util.encodeBase64
-import com.eterultimate.eteruee.utils.appTempFolder
-import com.eterultimate.eteruee.highlight.Highlighter
-import com.eterultimate.eteruee.highlight.LocalHighlighter
-import com.eterultimate.eteruee.R
 import com.eterultimate.eteruee.data.datastore.Settings
 import com.eterultimate.eteruee.data.datastore.findModelById
 import com.eterultimate.eteruee.data.model.Conversation
+import com.eterultimate.eteruee.highlight.Highlighter
+import com.eterultimate.eteruee.highlight.LocalHighlighter
 import com.eterultimate.eteruee.ui.components.message.MessagePartBlock
 import com.eterultimate.eteruee.ui.components.message.ThinkingStep
 import com.eterultimate.eteruee.ui.components.message.groupMessageParts
@@ -95,21 +99,55 @@ import com.eterultimate.eteruee.ui.components.ui.ChainOfThought
 import com.eterultimate.eteruee.ui.components.ui.ChainOfThoughtScope
 import com.eterultimate.eteruee.ui.context.LocalNavController
 import com.eterultimate.eteruee.ui.context.LocalSettings
-import com.dokar.sonner.rememberToasterState
 import com.eterultimate.eteruee.ui.context.LocalToaster
+import com.eterultimate.eteruee.ui.context.Navigator
 import com.eterultimate.eteruee.ui.theme.EterUeeTheme
-import com.eterultimate.eteruee.utils.exportImage
-import com.eterultimate.eteruee.utils.getActivity
 import com.eterultimate.eteruee.utils.JsonInstantPretty
+import com.eterultimate.eteruee.utils.appTempFolder
+import com.eterultimate.eteruee.utils.exportImageFile
+import com.eterultimate.eteruee.utils.getActivity
 import com.eterultimate.eteruee.utils.jsonPrimitiveOrNull
 import com.eterultimate.eteruee.utils.toLocalString
-import org.koin.compose.koinInject
+import java.io.File
 import java.io.FileOutputStream
 import java.time.LocalDateTime
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.DurationUnit
-import androidx.compose.ui.graphics.RectangleShape
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.datetime.toJavaLocalDateTime
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import me.rerere.hugeicons.HugeIcons
+import me.rerere.hugeicons.stroke.Book02
+import me.rerere.hugeicons.stroke.Book04
+import me.rerere.hugeicons.stroke.Download04
+import me.rerere.hugeicons.stroke.Earth
+import me.rerere.hugeicons.stroke.File02
+import me.rerere.hugeicons.stroke.Image02
+import me.rerere.hugeicons.stroke.Search01
+import me.rerere.hugeicons.stroke.Share04
+import me.rerere.hugeicons.stroke.Wrench01
+import org.koin.compose.koinInject
 
+private enum class ChatExportFormat(
+    val extension: String,
+    val mimeType: String,
+) {
+    Markdown("md", "text/markdown"),
+    Html("html", "text/html"),
+    Image("png", "image/png"),
+}
+
+private enum class ChatExportAction { Save, Share, Gallery }
+
+/**
+ * 先选格式和选项，再决定「保存」（系统另存为，用户挑位置）还是「分享」（系统分享面板）。
+ * 两种都是先在临时目录生成文件；保存时等用户选完位置再把文件拷过去。
+ */
 @Composable
 fun ChatExportSheet(
     visible: Boolean,
@@ -122,323 +160,372 @@ fun ChatExportSheet(
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val settings = LocalSettings.current
-    var imageExportOptions by remember { mutableStateOf(ImageExportOptions()) }
+    var includeReasoning by rememberSaveable { mutableStateOf(true) }
+    var expandReasoning by rememberSaveable { mutableStateOf(false) }
+    var format by rememberSaveable { mutableStateOf(ChatExportFormat.Markdown) }
+    var exporting by remember { mutableStateOf<ChatExportAction?>(null) }
+    var pendingSaveName by rememberSaveable { mutableStateOf<String?>(null) }
 
+    fun reportFailure(error: Throwable) {
+        if (error is CancellationException) throw error
+        toaster.show(context.getString(R.string.chat_page_export_failed, error.message.orEmpty()), type = ToastType.Error)
+    }
+
+    fun onSaveDocumentResult(uri: Uri?) {
+        val name = pendingSaveName ?: return
+        pendingSaveName = null
+        val source = context.appTempFolder.resolve(File(name).name)
+        scope.launch {
+            try {
+                if (uri == null) return@launch
+                val displayName = withContext(Dispatchers.IO) {
+                    val output = checkNotNull(context.contentResolver.openOutputStream(uri))
+                    output.use { out -> source.inputStream().use { it.copyTo(out) } }
+                    uri.displayName(context) ?: source.name
+                }
+                toaster.show(context.getString(R.string.chat_page_export_success, displayName), type = ToastType.Success)
+            } catch (error: Exception) {
+                reportFailure(error)
+            } finally {
+                source.delete()
+            }
+        }
+    }
+
+    val saveLaunchers = ChatExportFormat.entries.associateWith { type ->
+        rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(type.mimeType)) {
+            onSaveDocumentResult(it)
+        }
+    }
+
+    fun export(action: ChatExportAction) {
+        if (exporting != null || pendingSaveName != null) return
+        val messages = selectedMessages.forExport(includeReasoning)
+        val exportFormat = format
+        val options = ImageExportOptions(expandReasoning && includeReasoning)
+        exporting = action
+        scope.launch {
+            try {
+                val file = when (exportFormat) {
+                    ChatExportFormat.Image -> writeImageExport(
+                        context, scope, density, conversation, messages, settings, options
+                    )
+                    ChatExportFormat.Markdown, ChatExportFormat.Html -> withContext(Dispatchers.IO) {
+                        val text = if (exportFormat == ChatExportFormat.Markdown) {
+                            buildMarkdownExport(conversation, messages)
+                        } else {
+                            buildChatExportHtml(conversation, messages)
+                        }
+                        context.appTempFolder.resolve(exportFileName(exportFormat)).apply { writeText(text) }
+                    }
+                }
+                when (action) {
+                    ChatExportAction.Save -> {
+                        pendingSaveName = file.name
+                        saveLaunchers.getValue(exportFormat).launch(file.name)
+                    }
+                    ChatExportAction.Share -> {
+                        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                        shareFile(context, uri, exportFormat.mimeType)
+                    }
+                    ChatExportAction.Gallery -> {
+                        val activity = checkNotNull(context.getActivity())
+                        val saved = withContext(Dispatchers.IO) { context.exportImageFile(activity, file, file.name) }
+                        file.delete()
+                        check(saved) { context.getString(R.string.media_creation_page_gallery_write_failed) }
+                        toaster.show(context.getString(R.string.chat_page_export_success, file.name), type = ToastType.Success)
+                    }
+                }
+                onDismissRequest()
+            } catch (error: Exception) {
+                pendingSaveName = null
+                reportFailure(error)
+            } catch (error: OutOfMemoryError) {
+                reportFailure(error)
+            } finally {
+                exporting = null
+            }
+        }
+    }
+
+    val requestGalleryPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted && visible && format == ChatExportFormat.Image) export(ChatExportAction.Gallery)
+    }
     if (visible) {
         ModalBottomSheet(
-            onDismissRequest = onDismissRequest,
+            onDismissRequest = { if (exporting == null) onDismissRequest() },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         ) {
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 32.dp),
+                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Text(text = stringResource(id = R.string.chat_page_export_format))
-
-                val markdownSuccessMessage =
-                    stringResource(id = R.string.chat_page_export_success, "Markdown")
-                OutlinedCard(
-                    onClick = {
-                        exportToMarkdown(context, conversation, selectedMessages)
-                        toaster.show(
-                            markdownSuccessMessage,
-                            type = ToastType.Success
-                        )
-                        onDismissRequest()
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    ListItem(
-                        headlineContent = {
-                            Text(stringResource(id = R.string.chat_page_export_markdown))
-                        },
-                        supportingContent = {
-                            Text(stringResource(id = R.string.chat_page_export_markdown_desc))
-                        },
-                        leadingContent = {
-                            Icon(HugeIcons.File02, contentDescription = null)
+                Text(stringResource(R.string.chat_page_export_format), style = MaterialTheme.typography.titleLarge)
+                Column(Modifier.selectableGroup()) {
+                    ChatExportFormat.entries.forEach { option ->
+                        val (label, description) = when (option) {
+                            ChatExportFormat.Markdown -> R.string.chat_page_export_markdown to R.string.chat_page_export_markdown_desc
+                            ChatExportFormat.Html -> R.string.chat_page_export_html to R.string.chat_page_export_html_desc
+                            ChatExportFormat.Image -> R.string.chat_page_export_image to R.string.chat_page_export_image_desc
                         }
-                    )
-                }
-
-                val htmlSuccessMessage =
-                    stringResource(id = R.string.chat_page_export_success, "HTML")
-                OutlinedCard(
-                    onClick = {
-                        exportToHtml(context, conversation, selectedMessages)
-                        toaster.show(
-                            htmlSuccessMessage,
-                            type = ToastType.Success
-                        )
-                        onDismissRequest()
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    ListItem(
-                        headlineContent = {
-                            Text(stringResource(id = R.string.chat_page_export_html))
-                        },
-                        supportingContent = {
-                            Text(stringResource(id = R.string.chat_page_export_html_desc))
-                        },
-                        leadingContent = {
-                            Icon(HugeIcons.File02, contentDescription = null)
-                        }
-                    )
-                }
-
-                val imageSuccessMessage =
-                    stringResource(id = R.string.chat_page_export_success, "Image")
-                OutlinedCard(
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column {
                         ListItem(
-                            headlineContent = {
-                                Text(stringResource(id = R.string.chat_page_export_image))
-                            },
-                            supportingContent = {
-                                Text(stringResource(id = R.string.chat_page_export_image_desc))
-                            },
+                            modifier = Modifier.selectable(
+                                selected = format == option,
+                                enabled = exporting == null,
+                                role = Role.RadioButton,
+                                onClick = { format = option },
+                            ),
+                            headlineContent = { Text(stringResource(label)) },
+                            supportingContent = { Text(stringResource(description)) },
                             leadingContent = {
-                                Icon(HugeIcons.Image02, contentDescription = null)
-                            }
+                                Icon(if (option == ChatExportFormat.Image) HugeIcons.Image02 else HugeIcons.File02, null)
+                            },
+                            trailingContent = { RadioButton(selected = format == option, onClick = null) },
                         )
-
-                        HorizontalDivider()
-
-                        ListItem(
-                            headlineContent = { Text(stringResource(R.string.chat_page_export_image_expand_reasoning)) },
-                            trailingContent = {
-                                Switch(
-                                    checked = imageExportOptions.expandReasoning,
-                                    onCheckedChange = {
-                                        imageExportOptions = imageExportOptions.copy(expandReasoning = it)
-                                    }
-                                )
-                            }
+                    }
+                }
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.chat_page_export_include_reasoning)) },
+                    trailingContent = {
+                        Switch(
+                            checked = includeReasoning,
+                            enabled = exporting == null,
+                            onCheckedChange = { includeReasoning = it },
                         )
-
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 8.dp),
-                            horizontalArrangement = Arrangement.End
-                        ) {
-                            Button(
-                                onClick = {
-                                    scope.launch {
-                                        runCatching {
-                                            exportToImage(
-                                                context = context,
-                                                scope = scope,
-                                                density = density,
-                                                conversation = conversation,
-                                                messages = selectedMessages,
-                                                settings = settings,
-                                                options = imageExportOptions
-                                            )
-                                        }.onFailure {
-                                            it.printStackTrace()
-                                            toaster.show(
-                                                message = "Failed to export image: ${it.message}",
-                                                type = ToastType.Error
-                                            )
-                                        }
-                                    }
-                                    toaster.show(
-                                        imageSuccessMessage,
-                                        type = ToastType.Success
-                                    )
-                                    onDismissRequest()
-                                }
+                    },
+                )
+                if (format == ChatExportFormat.Image) {
+                    ListItem(
+                        headlineContent = { Text(stringResource(R.string.chat_page_export_image_expand_reasoning)) },
+                        trailingContent = {
+                            Switch(
+                                checked = expandReasoning && includeReasoning,
+                                enabled = includeReasoning && exporting == null,
+                                onCheckedChange = { expandReasoning = it },
+                            )
+                        },
+                    )
+                    TextButton(
+                        onClick = {
+                            val permission = Manifest.permission.WRITE_EXTERNAL_STORAGE
+                            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
+                                ContextCompat.checkSelfPermission(context, permission) != PackageManager.PERMISSION_GRANTED
                             ) {
-                                Text(stringResource(R.string.mermaid_export))
+                                requestGalleryPermission.launch(permission)
+                            } else {
+                                export(ChatExportAction.Gallery)
                             }
-                        }
+                        },
+                        enabled = exporting == null,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        if (exporting == ChatExportAction.Gallery) LoadingIndicator(Modifier.size(22.dp))
+                        Text(stringResource(R.string.media_creation_page_save_to_gallery))
                     }
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ChatExportButton(
+                        text = stringResource(R.string.common_save),
+                        icon = HugeIcons.Download04,
+                        loading = exporting == ChatExportAction.Save,
+                        enabled = exporting == null,
+                        tonal = true,
+                        onClick = { export(ChatExportAction.Save) },
+                        modifier = Modifier.weight(1f),
+                    )
+                    ChatExportButton(
+                        text = stringResource(R.string.export_share),
+                        icon = HugeIcons.Share04,
+                        loading = exporting == ChatExportAction.Share,
+                        enabled = exporting == null,
+                        tonal = false,
+                        onClick = { export(ChatExportAction.Share) },
+                        modifier = Modifier.weight(1f),
+                    )
                 }
             }
         }
     }
 }
 
-private fun exportToMarkdown(
-    context: Context,
-    conversation: Conversation,
-    messages: List<UIMessage>
+@Composable
+private fun ChatExportButton(
+    text: String,
+    icon: ImageVector,
+    loading: Boolean,
+    enabled: Boolean,
+    tonal: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    val filename = "chat-export-${LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss"))}.md"
+    val height = ButtonDefaults.MediumContainerHeight
+    val content: @Composable RowScope.() -> Unit = {
+        if (loading) {
+            LoadingIndicator(modifier = Modifier.size(ButtonDefaults.iconSizeFor(height)))
+        } else {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(ButtonDefaults.iconSizeFor(height)))
+        }
+        Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+        Text(text, style = ButtonDefaults.textStyleFor(height))
+    }
+    val buttonModifier = modifier.heightIn(min = height)
+    val contentPadding = ButtonDefaults.contentPaddingFor(height)
+    if (tonal) {
+        FilledTonalButton(
+            onClick = onClick,
+            enabled = enabled,
+            shapes = ButtonDefaults.shapes(),
+            contentPadding = contentPadding,
+            modifier = buttonModifier,
+            content = content,
+        )
+    } else {
+        Button(
+            onClick = onClick,
+            enabled = enabled,
+            shapes = ButtonDefaults.shapes(),
+            contentPadding = contentPadding,
+            modifier = buttonModifier,
+            content = content,
+        )
+    }
+}
 
-    val sb = buildAnnotatedString {
-        append("# ${conversation.title}\n\n")
-        append("*Exported on ${LocalDateTime.now().toLocalString()}*\n\n")
+private fun exportFileName(format: ChatExportFormat): String {
+    val time = LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss_SSS"))
+    return "chat-export-$time.${format.extension}"
+}
 
-        messages.forEach { message ->
-            val role = if (message.role == MessageRole.USER) "**User**" else "**Assistant**"
-            append("$role:\n\n")
-            message.parts.forEach { part ->
-                when (part) {
-                    is UIMessagePart.Text -> {
-                        append(part.text)
+private fun Uri.displayName(context: Context): String? = runCatching {
+    context.contentResolver.query(this, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+        if (cursor.moveToFirst()) cursor.getString(0) else null
+    }
+}.getOrNull()
+
+/** Apply the same privacy option to Markdown, HTML, images and nested tool results. */
+internal fun List<UIMessage>.forExport(includeReasoning: Boolean): List<UIMessage> {
+    if (includeReasoning) return this
+    fun filter(parts: List<UIMessagePart>): List<UIMessagePart> = parts.mapNotNull { part ->
+        when (part) {
+            is UIMessagePart.Reasoning -> null
+            is UIMessagePart.Tool -> part.copy(output = filter(part.output))
+            else -> part
+        }
+    }
+    return mapNotNull { message ->
+        val parts = filter(message.parts)
+        if (parts.isEmptyUIMessage()) null else message.copy(parts = parts)
+    }
+}
+
+internal fun buildMarkdownExport(
+    conversation: Conversation,
+    messages: List<UIMessage>,
+): String = buildString {
+    append("# ${conversation.title}\n\n")
+    append("*Exported on ${LocalDateTime.now().toLocalString()}*\n\n")
+
+    messages.forEach { message ->
+        val role = if (message.role == MessageRole.USER) "**User**" else "**Assistant**"
+        append("$role · *${message.createdAt.toJavaLocalDateTime().toLocalString()}*:\n\n")
+        message.parts.forEach { part ->
+            when (part) {
+                is UIMessagePart.Text -> {
+                    append(part.text)
+                    appendLine()
+                }
+
+                is UIMessagePart.Image -> {
+                    append("![Image](${part.encodeBase64().getOrNull()?.base64})")
+                    appendLine()
+                }
+
+                is UIMessagePart.Reasoning -> {
+                    part.reasoning.lines()
+                        .filter { it.isNotBlank() }
+                        .forEach { appendLine("> $it") }
+                    appendLine()
+                    appendLine()
+                }
+
+                is UIMessagePart.Tool -> {
+                    append("**Tool**: `${part.toolName}`")
+                    appendLine()
+                    if (part.toolCallId.isNotBlank()) {
+                        append("- Call ID: `${part.toolCallId}`")
                         appendLine()
                     }
 
-                    is UIMessagePart.Image -> {
-                        append("![Image](${part.encodeBase64().getOrNull()?.base64})")
+                    append("Input:")
+                    appendLine()
+                    append("```json")
+                    appendLine()
+                    append(JsonInstantPretty.encodeToString(part.inputAsJson()))
+                    appendLine()
+                    append("```")
+                    appendLine()
+
+                    if (part.output.isNotEmpty()) {
+                        append("Output:")
                         appendLine()
-                    }
-
-                    is UIMessagePart.Reasoning -> {
-                        part.reasoning.lines()
-                            .filter { it.isNotBlank() }
-                            .map { "> $it" }
-                            .forEach {
-                                append(it)
-                            }
-                        appendLine()
-                        appendLine()
-                    }
-
-                    is UIMessagePart.Tool -> {
-                        append("**Tool**: `${part.toolName}`")
-                        appendLine()
-                        if (part.toolCallId.isNotBlank()) {
-                            append("- Call ID: `${part.toolCallId}`")
-                            appendLine()
-                        }
-
-                        append("Input:")
-                        appendLine()
-                        append("```json")
-                        appendLine()
-                        append(JsonInstantPretty.encodeToString(part.inputAsJson()))
-                        appendLine()
-                        append("```")
-                        appendLine()
-
-                        if (part.output.isNotEmpty()) {
-                            append("Output:")
-                            appendLine()
-                            part.output.forEach { outputPart ->
-                                when (outputPart) {
-                                    is UIMessagePart.Text -> {
-                                        append("```text")
-                                        appendLine()
-                                        append(outputPart.text)
-                                        appendLine()
-                                        append("```")
-                                        appendLine()
-                                    }
-
-                                    is UIMessagePart.Reasoning -> {
-                                        outputPart.reasoning.lines()
-                                            .filter { it.isNotBlank() }
-                                            .forEach {
-                                                append("> $it")
-                                                appendLine()
-                                            }
-                                    }
-
-                                    is UIMessagePart.Image -> {
-                                        append("![Tool Image](${outputPart.encodeBase64().getOrNull()?.base64})")
-                                        appendLine()
-                                    }
-
-                                    is UIMessagePart.Document -> {
-                                        append("[Document: ${outputPart.fileName}](${outputPart.url})")
-                                        appendLine()
-                                    }
-
-                                    is UIMessagePart.Video -> {
-                                        append("[Video](${outputPart.url})")
-                                        appendLine()
-                                    }
-
-                                    is UIMessagePart.Audio -> {
-                                        append("[Audio](${outputPart.url})")
-                                        appendLine()
-                                    }
-
-                                    else -> {}
+                        part.output.forEach { outputPart ->
+                            when (outputPart) {
+                                is UIMessagePart.Text -> {
+                                    append("```text")
+                                    appendLine()
+                                    append(outputPart.text)
+                                    appendLine()
+                                    append("```")
+                                    appendLine()
                                 }
+
+                                is UIMessagePart.Reasoning -> {
+                                    outputPart.reasoning.lines()
+                                        .filter { it.isNotBlank() }
+                                        .forEach {
+                                            append("> $it")
+                                            appendLine()
+                                        }
+                                }
+
+                                is UIMessagePart.Image -> {
+                                    append("![Tool Image](${outputPart.encodeBase64().getOrNull()?.base64})")
+                                    appendLine()
+                                }
+
+                                is UIMessagePart.Document -> {
+                                    append("[Document: ${outputPart.fileName}](${outputPart.url})")
+                                    appendLine()
+                                }
+
+                                is UIMessagePart.Video -> {
+                                    append("[Video](${outputPart.url})")
+                                    appendLine()
+                                }
+
+                                is UIMessagePart.Audio -> {
+                                    append("[Audio](${outputPart.url})")
+                                    appendLine()
+                                }
+
+                                else -> {}
                             }
                         }
-                        appendLine()
                     }
-
-                    else -> {}
+                    appendLine()
                 }
+
+                else -> {}
             }
-            appendLine()
-            append("---")
-            appendLine()
         }
-    }
-
-    try {
-        val dir = context.appTempFolder
-        val file = dir.resolve(filename)
-        if (!file.exists()) {
-            file.createNewFile()
-        } else {
-            file.delete()
-            file.createNewFile()
-        }
-        FileOutputStream(file).use {
-            it.write(sb.toString().toByteArray())
-        }
-
-        // Share the file
-        val uri = FileProvider.getUriForFile(
-            context,
-            "${context.packageName}.fileprovider",
-            file
-        )
-        shareFile(context, uri, "text/markdown")
-
-    } catch (e: Exception) {
-        e.printStackTrace()
+        appendLine()
+        append("---")
+        appendLine()
     }
 }
 
-private fun exportToHtml(
-    context: Context,
-    conversation: Conversation,
-    messages: List<UIMessage>
-) {
-    val filename =
-        "chat-export-${LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss"))}.html"
-    val html = buildChatExportHtml(conversation, messages)
-
-    try {
-        val dir = context.appTempFolder
-        val file = dir.resolve(filename)
-        if (!file.exists()) {
-            file.createNewFile()
-        } else {
-            file.delete()
-            file.createNewFile()
-        }
-        FileOutputStream(file).use {
-            it.write(html.toByteArray(Charsets.UTF_8))
-        }
-
-        val uri = FileProvider.getUriForFile(
-            context,
-            "${context.packageName}.fileprovider",
-            file
-        )
-        shareFile(context, uri, "text/html")
-    } catch (e: Exception) {
-        e.printStackTrace()
-    }
-}
-
-private fun buildChatExportHtml(
+internal fun buildChatExportHtml(
     conversation: Conversation,
     messages: List<UIMessage>
 ): String = buildString {
@@ -649,7 +736,7 @@ private fun String.escapeHtml(): String = buildString(length) {
 
 private fun String.escapeHtmlAttribute(): String = escapeHtml()
 
-private suspend fun exportToImage(
+private suspend fun writeImageExport(
     context: Context,
     scope: CoroutineScope,
     density: Density,
@@ -657,16 +744,9 @@ private suspend fun exportToImage(
     messages: List<UIMessage>,
     settings: Settings,
     options: ImageExportOptions = ImageExportOptions()
-) {
-    val filename = "chat-export-${LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss"))}.png"
+): File {
     val composer = BitmapComposer(scope)
-    val activity = context.getActivity()
-    if (activity == null) {
-        withContext(Dispatchers.Main) {
-            Toast.makeText(context, "Failed to get activity", Toast.LENGTH_SHORT).show()
-        }
-        return
-    }
+    val activity = context.getActivity() ?: error("Failed to get activity")
 
     val bitmap = composer.composableToBitmap(
         activity = activity,
@@ -684,33 +764,12 @@ private suspend fun exportToImage(
     )
 
     try {
-        val dir = context.appTempFolder
-        val file = dir.resolve(filename)
-        if (!file.exists()) {
-            file.createNewFile()
-        } else {
-            file.delete()
-            file.createNewFile()
-        }
-
-        FileOutputStream(file).use { fos ->
-            bitmap.compress(Bitmap.CompressFormat.PNG, 90, fos)
-        }
-
-        // Save to gallery
-        context.exportImage(activity, bitmap, filename)
-
-        // Share the file
-        val uri = FileProvider.getUriForFile(
-            context,
-            "${context.packageName}.fileprovider",
+        return withContext(Dispatchers.IO) {
+            val file = context.appTempFolder.resolve(exportFileName(ChatExportFormat.Image))
+            FileOutputStream(file).use { fos ->
+                check(bitmap.compress(Bitmap.CompressFormat.PNG, 90, fos)) { "Failed to encode image" }
+            }
             file
-        )
-        shareFile(context, uri, "image/png")
-    } catch (e: Exception) {
-        e.printStackTrace()
-        withContext(Dispatchers.Main) {
-            Toast.makeText(context, "Failed to export image: ${e.message}", Toast.LENGTH_SHORT).show()
         }
     } finally {
         bitmap.recycle()
@@ -766,17 +825,17 @@ private fun ExportedChatImage(
                         val painter = painterResource(id = R.mipmap.ic_launcher_foreground)
                         Image(
                             painter = painter,
-                            contentDescription = "Logo",
+                            contentDescription = stringResource(R.string.app_name),
                             modifier = Modifier.size(60.dp)
                         )
                     }
 
                     // Messages
-                    messages.forEach { message ->
+                    messages.forEachIndexed { index, message ->
                         ExportedChatMessage(
                             message = message,
                             options = options,
-                            prevMessage = messages.getOrNull(messages.indexOf(message) - 1)
+                            prevMessage = messages.getOrNull(index - 1)
                         )
                     }
 

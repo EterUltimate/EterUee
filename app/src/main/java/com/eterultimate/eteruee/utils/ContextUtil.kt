@@ -217,23 +217,20 @@ fun Context.exportImageFile(
     activity: Activity,
     file: File,
     fileName: String = "EterUee_${System.currentTimeMillis()}.png"
-) {
+): Boolean {
     // 检查存储权限（Android 9及以下需要）
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE)
             != PackageManager.PERMISSION_GRANTED
         ) {
-            ActivityCompat.requestPermissions(
-                activity,
-                arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE),
-                1
-            )
-            return
+            activity.runOnUiThread {
+                ActivityCompat.requestPermissions(activity, arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE), 1)
+            }
+            return false
         }
     }
 
     // 保存到相册
-    var outputStream: OutputStream? = null
     try {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             // Android 10及以上使用MediaStore API
@@ -243,9 +240,14 @@ fun Context.exportImageFile(
                 put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_PICTURES)
             }
             val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, contentValues)
-            uri?.let {
-                outputStream = contentResolver.openOutputStream(it)
-                file.inputStream().copyTo(outputStream!!)
+                ?: return false
+            try {
+                checkNotNull(contentResolver.openOutputStream(uri)).use { output ->
+                    file.inputStream().use { input -> input.copyTo(output) }
+                }
+            } catch (error: Exception) {
+                contentResolver.delete(uri, null, null)
+                throw error
             }
         } else {
             // Android 9及以下直接写入文件
@@ -259,9 +261,9 @@ fun Context.exportImageFile(
             sendBroadcast(mediaScanIntent)
         }
         Log.i(TAG, "Image file saved successfully: $fileName")
+        return true
     } catch (e: Exception) {
         Log.e(TAG, "Failed to save image file", e)
-    } finally {
-        outputStream?.close()
+        return false
     }
 }

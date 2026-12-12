@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="chat_page_export_failed">Export failed: %1$s</string>
+  <string name="chat_page_export_include_reasoning">Export Reasoning</string>
+  <string name="media_creation_page_save_to_gallery">Save to gallery</string>
+  <string name="media_creation_page_gallery_write_failed">Unable to write to the gallery</string>
+  <string name="chat_request_out_of_memory">Not enough memory to build this request. Try removing some large images or starting a new conversation.</string>
+</resources>

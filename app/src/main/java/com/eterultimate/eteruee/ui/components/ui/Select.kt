@@ -1,5 +1,7 @@
 package com.eterultimate.eteruee.ui.components.ui
 
+import com.eterultimate.eteruee.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -79,7 +81,7 @@ fun <T> Select(
                 trailing()
                 Icon(
                     imageVector = if (expanded) HugeIcons.ArrowUp01 else HugeIcons.ArrowDown01,
-                    contentDescription = "expand"
+                    contentDescription = null
                 )
             }
         }
@@ -143,7 +145,7 @@ fun <T> SelectTextField(
                 IconButton(onClick = { expanded = !expanded }) {
                     Icon(
                         imageVector = if (expanded) HugeIcons.ArrowUp01 else HugeIcons.ArrowDown01,
-                        contentDescription = "expand"
+                        contentDescription = stringResource(R.string.select_toggle_options)
                     )
                 }
             }

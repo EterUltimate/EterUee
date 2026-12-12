@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="chat_page_voice_retry">Retry</string>
+  <string name="chat_page_compress_checkpoint_title">Earlier messages compressed into a summary</string>
+  <string name="chat_page_compress_checkpoint_hint">Messages above this line are no longer sent to the model; this summary replaces them. Delete the summary to send the full history again.</string>
+  <string name="chat_page_compress_blocked_generating">Stop the generation before compressing the context</string>
+  <string name="chat_page_compress_nothing_to_compress">No new messages to compress since the last summary</string>
+  <string name="chat_page_compress_handle_pending_tools">Handle the pending tool calls before compressing</string>
+  <string name="chat_page_compress_tool_call_response">The model tried to call a tool instead of writing the summary. Please try again.</string>
+  <string name="chat_page_compress_conversation_changed">The conversation changed during compression. Please try again.</string>
+  <string name="setting_display_page_enable_quote_highlight_title">Highlight Quoted Text</string>
+  <string name="setting_display_page_enable_quote_highlight_desc">Color text inside quotation marks with the theme color to make character dialogue stand out</string>
+  <string name="history_page_select">Select</string>
+  <string name="history_page_selected_count">%1$d selected</string>
+  <string name="history_page_exit_selection">Exit selection</string>
+  <string name="history_page_delete_selected_text">The %1$d selected conversations will be deleted. This can\'t be undone.</string>
+  <string name="chat_page_conversation_map">Conversation map</string>
+  <string name="setting_display_page_auto_compress_title">Auto-compress Context</string>
+  <string name="setting_display_page_auto_compress_desc">After a reply, automatically compress the history into a summary when context usage exceeds the set ratio</string>
+  <string name="setting_display_page_auto_compress_threshold_title">Trigger Ratio</string>
+  <string name="setting_display_page_auto_compress_threshold_desc">Relative to the chat model\'s context window</string>
+  <string name="error_title_auto_compress">Auto-compression failed</string>
+  <string name="setting_display_page_split_assistant_bubble_title">Split Bubbles by Paragraph</string>
+  <string name="setting_display_page_split_assistant_bubble_desc">Show each paragraph of an assistant reply in its own bubble</string>
+  <string name="setting_display_page_chat_scroll_mode_title">After sending</string>
+  <string name="setting_display_page_chat_scroll_mode_desc">Keep your message at the top, or scroll along with the reply</string>
+  <string name="setting_display_page_chat_scroll_mode_pin">Pin my message</string>
+  <string name="setting_display_page_chat_scroll_mode_follow">Follow reply</string>
+  <string name="setting_display_page_chain_of_thought_style_title">Thinking &amp; tool steps style</string>
+  <string name="setting_display_page_chain_of_thought_style_text">Text</string>
+  <string name="setting_display_page_swipe_to_conversation_map_title">Swipe Left for Conversation Map</string>
+  <string name="setting_display_page_swipe_to_conversation_map_desc">Swipe left on the chat page to open the conversation map. Turn off to avoid opening it by accident while scrolling formulas or code</string>
+  <string name="home_page_tab_conversations">Chats</string>
+  <string name="home_page_tab_assistants">Assistants</string>
+  <string name="home_page_replying">Replying…</string>
+  <string name="home_page_empty_hint">Tap the button at the bottom right to start your first chat</string>
+  <string name="home_page_detail_placeholder">Select a chat to start</string>
+  <string name="home_page_choose_assistant">Choose an assistant</string>
+  <string name="profile_page_tools">Tools</string>
+  <string name="setting_page_im_mode">IM mode</string>
+  <string name="setting_page_im_mode_desc">Show all chats on the home screen instead of separating them by assistant</string>
+  <string name="home_roleplay">Roleplay</string>
+</resources>

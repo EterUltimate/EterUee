@@ -33,7 +33,6 @@ import com.eterultimate.eteruee.data.sync.PostgresGatewaySync
 import com.eterultimate.eteruee.data.sync.S3Sync
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
-import okhttp3.logging.HttpLoggingInterceptor
 import org.koin.dsl.module
 import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
@@ -175,9 +174,15 @@ val dataSourceModule = module {
             }
             .addNetworkInterceptor(RequestLoggingInterceptor())
             .addInterceptor(AIRequestInterceptor())
-            .addInterceptor(HttpLoggingInterceptor().apply {
-                level = HttpLoggingInterceptor.Level.HEADERS
-            })
+            .apply {
+                if (BuildConfig.DEBUG) addInterceptor { chain ->
+                    val request = chain.request()
+                    chain.proceed(request).also { response ->
+                        // Paths, query parameters and headers may all contain API credentials.
+                        android.util.Log.d("HTTP", "${request.method} ${request.url.host} ${response.code}")
+                    }
+                }
+            }
             .build()
         client.also { SearchService.init(it, get()) }
     }

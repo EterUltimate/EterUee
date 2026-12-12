@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import com.eterultimate.eteruee.ui.components.richtext.CodeTextField
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
@@ -103,15 +105,16 @@ fun SettingProviderBalanceOption(
                     value = balanceOption.apiPath,
                     onValueChange = { onEdit(balanceOption.copy(apiPath = it)) },
                     label = { Text(stringResource(R.string.setting_provider_page_balance_api_path)) },
-                    isError = !balanceOption.apiPath.matches(ApiPathRegex),
+                    isError = !balanceOption.apiPath.matches(ApiPathRegex) && !balanceOption.apiPath.startsWith("https://"),
                     modifier = Modifier.fillMaxWidth()
                 )
                 if (balanceOption.method == BalanceQueryMethod.POST) {
-                    OutlinedTextField(
+                    CodeTextField(
+                        language = "json",
                         value = balanceOption.body,
                         onValueChange = { onEdit(balanceOption.copy(body = it)) },
                         label = { Text("Body (JSON)") },
-                        minLines = 3,
+                        lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 3, maxHeightInLines = 10),
                         modifier = Modifier.fillMaxWidth(),
                         textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = JetbrainsMono)
                     )

@@ -230,7 +230,7 @@ internal fun ModelSelectorButton(
                 ) {
                     Icon(
                         imageVector = HugeIcons.Cancel01,
-                        contentDescription = "Clear"
+                        contentDescription = stringResource(R.string.clear)
                     )
                 }
             }
@@ -325,9 +325,9 @@ private fun ColumnScope.ModelList(
     var draggingFavoriteOrder by remember { mutableStateOf<List<Uuid>?>(null) }
     // 收藏列表里的重复 id 会让 LazyColumn 的 "favorite:<uuid>" key 重复直接崩溃（rikkahub#2288），读取时先去重
     val favoriteModels = (draggingFavoriteOrder ?: settings.value.favoriteModels).distinct().mapNotNull { modelId ->
-        val model = settings.value.providers.findModelById(modelId) ?: return@mapNotNull null
+        val model = providers.findModelById(modelId) ?: return@mapNotNull null
         if (model.type != modelType) return@mapNotNull null
-        val provider = model.findProvider(providers = settings.value.providers, checkOverwrite = false) ?: return@mapNotNull null
+        val provider = model.findProvider(providers = providers, checkOverwrite = false) ?: return@mapNotNull null
         model to provider
     }
 
@@ -390,7 +390,7 @@ private fun ColumnScope.ModelList(
     )
     val reorderableState = rememberReorderableLazyListState(lazyListState) { from, to ->
         // 列表里只显示当前类型的收藏，下标和完整的收藏列表对不上，按 key 找到对应的模型再移动
-        val ids = (draggingFavoriteOrder ?: settings.value.favoriteModels).toMutableList()
+        val ids = (draggingFavoriteOrder ?: settings.value.favoriteModels).distinct().toMutableList()
         val fromPos = ids.indexOfFirst { "favorite:$it" == from.key }
         val toPos = ids.indexOfFirst { "favorite:$it" == to.key }
         if (fromPos >= 0 && toPos >= 0) {
@@ -593,21 +593,12 @@ private fun ColumnScope.ModelList(
                             onClick = {
                                 coroutineScope.launch {
                                     settingsStore.update { settings ->
-                                        if (favorite) {
-                                            settings.copy(
-                                                favoriteModels = settings.favoriteModels.filter { it != model.id }
-                                            )
-
-                                        } else {
-                                            // 已在收藏中时不重复追加，避免重复 id 触发 LazyColumn key 崩溃（rikkahub#2288）
-                                            settings.copy(
-                                                favoriteModels = if (model.id in settings.favoriteModels) {
-                                                    settings.favoriteModels
-                                                } else {
-                                                    settings.favoriteModels + model.id
-                                                }
-                                            )
-                                        }
+                                        val favorites = settings.favoriteModels.distinct()
+                                        settings.copy(
+                                            favoriteModels = if (model.id in favorites) {
+                                                favorites - model.id
+                                            } else favorites + model.id
+                                        )
                                     }
                                 }
                             }
@@ -748,7 +739,7 @@ private fun ModelItem(
                     Text(
                         text = model.displayName,
                         style = MaterialTheme.typography.titleSmall,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
 

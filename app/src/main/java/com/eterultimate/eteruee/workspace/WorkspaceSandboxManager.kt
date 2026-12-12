@@ -19,7 +19,7 @@ class WorkspaceSandboxManager internal constructor(
     fun defaultWorkspace(): WorkspaceSandbox = ensureWorkspace(DEFAULT_WORKSPACE_ROOT)
 
     fun ensureWorkspace(root: String = DEFAULT_WORKSPACE_ROOT): WorkspaceSandbox {
-        require(root.matches(WORKSPACE_ROOT_REGEX)) {
+        require(root != "." && root != ".." && root.matches(WORKSPACE_ROOT_REGEX)) {
             "Invalid workspace root name: $root"
         }
         val workspaceDir = File(baseDir, root)

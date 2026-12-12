@@ -83,6 +83,7 @@ fun ShellPage() {
                 },
                 navigationIcon = { BackButton() },
                 actions = {
+                    BackgroundTasksButton()
                     IconButton(onClick = { client.focusAndShowKeyboard(force = true) }) {
                         Icon(
                             imageVector = Lucide.Keyboard,

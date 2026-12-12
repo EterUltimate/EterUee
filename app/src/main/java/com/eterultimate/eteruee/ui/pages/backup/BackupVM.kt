@@ -1,6 +1,9 @@
 ﻿package com.eterultimate.eteruee.ui.pages.backup
 
+import android.net.Uri
 import android.util.Log
+import com.eterultimate.eteruee.data.sync.importer.DeepSeekImportResult
+import com.eterultimate.eteruee.data.sync.importer.DeepSeekMigrator
 import androidx.core.net.toUri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -34,6 +37,7 @@ class BackupVM(
     private val postgresGatewaySync: PostgresGatewaySync,
     private val conversationRepository: ConversationRepository,
     private val filesManager: FilesManager,
+    private val deepSeekMigrator: DeepSeekMigrator,
 ) : ViewModel() {
     val settings = settingsStore.settingsFlow.stateIn(
         scope = viewModelScope,
@@ -162,16 +166,18 @@ class BackupVM(
         )
     }
 
-    fun restoreFromCherryStudio(file: File) {
+    suspend fun restoreFromDeepSeek(uri: Uri): DeepSeekImportResult = deepSeekMigrator.import(uri)
+
+    suspend fun restoreFromCherryStudio(file: File) {
         val importProviders = CherryStudioProviderImporter.importProviders(file)
 
         if (importProviders.isEmpty()) {
             throw IllegalArgumentException("No importable providers found in Cherry Studio backup")
         }
 
-        Log.i(TAG, "restoreFromCherryStudio: import ${importProviders.size} providers: $importProviders")
+        Log.i(TAG, "restoreFromCherryStudio: import ${importProviders.size} providers")
 
-        updateSettings { it.copy(providers = importProviders + it.providers) }
+        settingsStore.update { it.copy(providers = importProviders + it.providers) }
     }
 
     // S3 Backup methods

@@ -3,6 +3,7 @@
 import com.eterultimate.eteruee.ui.pages.assistant.AssistantVM
 import com.eterultimate.eteruee.ui.pages.assistant.detail.AssistantDetailVM
 import com.eterultimate.eteruee.ui.pages.backup.BackupVM
+import com.eterultimate.eteruee.ui.pages.quickstart.QuickStartVM
 import com.eterultimate.eteruee.ui.pages.chat.ChatDrawerVM
 import com.eterultimate.eteruee.ui.pages.chat.ChatVM
 import com.eterultimate.eteruee.ui.pages.debug.DebugVM
@@ -26,6 +27,7 @@ val viewModelModule = module {
     viewModel<ChatVM> { params ->
         ChatVM(
             id = params.get(),
+            initialAssistantId = params.getOrNull<kotlin.uuid.Uuid>(),
             context = get(),
             settingsStore = get(),
             conversationRepo = get(),
@@ -34,6 +36,8 @@ val viewModelModule = module {
             analytics = get(),
             filesManager = get(),
             favoriteRepository = get(),
+            draftStore = get(),
+            appScope = get(),
         )
     }
     viewModelOf(::ChatDrawerVM)
@@ -58,6 +62,7 @@ val viewModelModule = module {
         )
     }
     viewModelOf(::BackupVM)
+    viewModelOf(::QuickStartVM)
     viewModelOf(::ImgGenVM)
     viewModelOf(::PromptVM)
     viewModelOf(::QuickMessagesVM)

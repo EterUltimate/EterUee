@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="chat_page_export_failed">فشل التصدير: %1$s</string>
+  <string name="chat_page_export_include_reasoning">تصدير الاستدلال</string>
+  <string name="media_creation_page_save_to_gallery">حفظ في المعرض</string>
+  <string name="media_creation_page_gallery_write_failed">تعذّرت الكتابة في المعرض</string>
+  <string name="chat_request_out_of_memory">لا توجد ذاكرة كافية لإنشاء الطلب. جرّب إزالة بعض الصور الكبيرة أو بدء محادثة جديدة.</string>
+</resources>

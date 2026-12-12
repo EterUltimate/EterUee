@@ -1,0 +1,26 @@
+<resources>
+    <string name="sync_shell_tasks">งาน (%1$d)</string>
+    <string name="sync_shell_workspace">พื้นที่ทำงาน</string>
+    <string name="sync_shell_running_notification">กำลังเรียกใช้คำสั่งเบื้องหลัง %1$d รายการ</string>
+    <string name="sync_shell_empty">ไม่มีงานเบื้องหลัง</string>
+    <string name="sync_shell_running">กำลังทำงาน</string>
+    <string name="sync_shell_completed">เสร็จแล้ว</string>
+    <string name="sync_shell_killed">หยุดแล้ว</string>
+    <string name="sync_shell_failed">ล้มเหลว</string>
+    <string name="sync_shell_log">ดูบันทึก</string>
+    <string name="sync_shell_hide">ซ่อนบันทึก</string>
+    <string name="sync_shell_stop">หยุด</string>
+    <string name="sync_shell_mounts">เมานต์ที่เก็บข้อมูลที่ใช้ร่วมกัน</string>
+    <string name="sync_shell_mount_help">คำสั่ง Linux ที่เริ่มใหม่สามารถเข้าถึงโฟลเดอร์เหล่านี้ตามสิทธิ์เดิมของแอป การนำโฟลเดอร์ออกไม่มีผลกับคำสั่งที่กำลังทำงาน</string>
+    <string name="sync_shell_mount_error">ระบุพาธเต็มของโฟลเดอร์ที่เข้าถึงได้ใน /storage หรือ /sdcard</string>
+    <string name="sync_shell_remove">นำออก</string>
+    <string name="sync_shell_add">เมานต์โฟลเดอร์</string>
+    <string name="sync_shell_ssh_jump">ใช้โฮสต์ตัวกลาง SSH</string>
+    <string name="sync_shell_ssh_jump_key">ใช้กุญแจส่วนตัวสำหรับโฮสต์ตัวกลาง</string>
+    <string name="sync_shell_ssh_jump_fingerprint">ลายนิ้วมือ SHA256 ของโฮสต์ตัวกลาง</string>
+    <string name="sync_shell_ssh_target_fingerprint">ลายนิ้วมือ SHA256 ของโฮสต์ปลายทาง</string>
+    <string name="sync_shell_ssh_pin_help">ป้อนลายนิ้วมือ SHA256 ของทั้งสองโฮสต์ที่ตรวจสอบแล้วก่อนเชื่อมต่อ</string>
+    <string name="sync_shell_ssh_changed">กุญแจโฮสต์เปลี่ยนไป</string>
+    <string name="sync_shell_ssh_verify">ตรวจสอบกุญแจโฮสต์ SSH</string>
+    <string name="sync_shell_ssh_trust">ใช้กุญแจที่ตรวจสอบแล้ว</string>
+</resources>

@@ -1,6 +1,8 @@
 package com.eterultimate.eteruee.linux
 
 import android.content.Context
+import com.eterultimate.eteruee.shell.ShellProcess
+import com.eterultimate.eteruee.workspace.WorkspaceStorageMounts
 import android.os.Build
 import com.eterultimate.eteruee.data.files.FileFolders
 import com.eterultimate.eteruee.shell.LocalShellRunner
@@ -13,9 +15,6 @@ import java.io.FileInputStream
 import java.io.InputStream
 import java.security.MessageDigest
 import java.util.Locale
-import java.util.concurrent.Callable
-import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
 import java.util.zip.GZIPInputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -160,7 +159,6 @@ class LinuxEnvironmentManager(
     private val okHttpClient: OkHttpClient,
     private val workspaceSandboxManager: WorkspaceSandboxManager,
 ) {
-    private val executor = Executors.newCachedThreadPool()
 
     private val baseDir: File
         get() = workspaceSandboxManager.defaultWorkspace().linuxDir
@@ -311,6 +309,7 @@ class LinuxEnvironmentManager(
         workingDir: String? = null,
         stdin: String? = null,
         timeoutSeconds: Int = DEFAULT_TIMEOUT_SECONDS,
+        onOutput: ((String) -> Unit)? = null,
     ): LinuxCommandResult = withContext(Dispatchers.IO) {
         val spec = distributionFor(distribution)
         val rootfsDir = rootfsDirFor(spec)
@@ -333,8 +332,9 @@ class LinuxEnvironmentManager(
 
         val timeout = timeoutSeconds.coerceIn(1, MAX_TIMEOUT_SECONDS).toLong()
         val linuxWorkingDir = workingDir?.takeIf { it.isNotBlank() } ?: WORKSPACE_MOUNT_PATH
-        val process = ProcessBuilder(
+        val builder = ProcessBuilder(
             runner,
+            "--kill-on-exit",
             "-0",
             "-r",
             rootfsDir.absolutePath,
@@ -348,6 +348,7 @@ class LinuxEnvironmentManager(
             "${workspaceFilesDir.absolutePath}:$WORKSPACE_MOUNT_PATH",
             "-b",
             "${uploadFilesDir.absolutePath}:$UPLOAD_MOUNT_PATH",
+            *WorkspaceStorageMounts.activePaths(context).flatMap { listOf("-b", it) }.toTypedArray(),
             "-w",
             linuxWorkingDir,
             "/usr/bin/env",
@@ -367,34 +368,11 @@ class LinuxEnvironmentManager(
             .apply {
                 environment().putAll(linuxRunnerEnvironment())
             }
-            .start()
-
-        if (stdin != null) {
-            process.outputStream.bufferedWriter(Charsets.UTF_8).use { writer ->
-                writer.write(stdin)
-            }
-        } else {
-            process.outputStream.close()
-        }
-
-        val stdoutFuture = executor.submit(Callable {
-            process.inputStream.bufferedReader(Charsets.UTF_8).readText()
-        })
-        val stderrFuture = executor.submit(Callable {
-            process.errorStream.bufferedReader(Charsets.UTF_8).readText()
-        })
-
-        val completed = process.waitFor(timeout, TimeUnit.SECONDS)
-        if (!completed) {
-            process.destroyForcibly()
-        }
-
-        val stdout = runCatching { stdoutFuture.get(1, TimeUnit.SECONDS) }.getOrDefault("")
-        val stderr = runCatching { stderrFuture.get(1, TimeUnit.SECONDS) }.getOrDefault("")
+        val result = ShellProcess.run(builder, stdin, timeout, onOutput)
         LinuxCommandResult(
-            stdout = stdout,
-            stderr = if (completed) stderr else stderr + "\n[TIMEOUT] Command timed out after ${timeout}s",
-            exitCode = if (completed) process.exitValue() else -1,
+            stdout = result.stdout,
+            stderr = result.stderr,
+            exitCode = result.exitCode,
             executor = spec.executorName,
             shell = "/bin/bash",
             workingDir = linuxWorkingDir,

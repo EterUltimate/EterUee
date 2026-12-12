@@ -16,6 +16,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import com.eterultimate.eteruee.data.datastore.ChatScrollMode
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -44,6 +45,8 @@ import com.eterultimate.eteruee.ui.components.ui.permission.rememberPermissionSt
 import com.eterultimate.eteruee.ui.hooks.rememberAmoledDarkMode
 import com.eterultimate.eteruee.ui.hooks.rememberColorMode
 import com.eterultimate.eteruee.ui.hooks.rememberSharedPreferenceBoolean
+import com.eterultimate.eteruee.IM_MODE_PREFERENCE
+import com.eterultimate.eteruee.ui.context.LocalNavController
 import com.eterultimate.eteruee.ui.pages.setting.components.PresetThemeButtonGroup
 import com.eterultimate.eteruee.ui.theme.ColorMode
 import com.eterultimate.eteruee.ui.theme.CustomColors
@@ -54,6 +57,8 @@ import org.koin.androidx.compose.koinViewModel
 fun SettingDisplayPage(vm: SettingVM = koinViewModel()) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     var displaySetting by remember(settings) { mutableStateOf(settings.displaySetting) }
+    val navController = LocalNavController.current
+    var imMode by rememberSharedPreferenceBoolean(IM_MODE_PREFERENCE, false)
     var colorMode by rememberColorMode()
     var amoledDarkMode by rememberAmoledDarkMode()
 
@@ -70,6 +75,7 @@ fun SettingDisplayPage(vm: SettingVM = koinViewModel()) {
         ) else emptySet(),
     )
     PermissionManager(permissionState = permissionState)
+    val batteryOptimization = rememberBatteryOptimizationState()
 
     Scaffold(
         topBar = {
@@ -97,6 +103,83 @@ fun SettingDisplayPage(vm: SettingVM = koinViewModel()) {
                     modifier = Modifier.padding(horizontal = 8.dp),
                     title = { Text(stringResource(R.string.setting_page_theme_setting)) },
                 ) {
+                    item(
+                        headlineContent = { Text(stringResource(R.string.setting_page_im_mode)) },
+                        supportingContent = { Text(stringResource(R.string.setting_page_im_mode_desc)) },
+                        trailingContent = {
+                            Switch(checked = imMode, onCheckedChange = {
+                                imMode = it
+                                navController.applyImMode(it)
+                            })
+                        },
+                    )
+                    item(
+                        headlineContent = { Text(stringResource(R.string.setting_display_page_enable_quote_highlight_title)) },
+                        supportingContent = { Text(stringResource(R.string.setting_display_page_enable_quote_highlight_desc)) },
+                        trailingContent = {
+                            Switch(checked = displaySetting.enableQuoteHighlight, onCheckedChange = {
+                                updateDisplaySetting(displaySetting.copy(enableQuoteHighlight = it))
+                            })
+                        }
+                    )
+                    item(
+                        headlineContent = { Text(stringResource(R.string.setting_display_page_split_assistant_bubble_title)) },
+                        supportingContent = { Text(stringResource(R.string.setting_display_page_split_assistant_bubble_desc)) },
+                        trailingContent = {
+                            Switch(checked = displaySetting.splitAssistantBubbles, onCheckedChange = {
+                                updateDisplaySetting(displaySetting.copy(splitAssistantBubbles = it))
+                            })
+                        },
+                    )
+                    item(
+                        headlineContent = { Text(stringResource(R.string.setting_display_page_chain_of_thought_style_title)) },
+                        supportingContent = { Text(stringResource(R.string.setting_display_page_chain_of_thought_style_text)) },
+                        trailingContent = {
+                            Switch(checked = displaySetting.textThinkingStyle, onCheckedChange = {
+                                updateDisplaySetting(displaySetting.copy(textThinkingStyle = it))
+                            })
+                        },
+                    )
+                    item(
+                        headlineContent = { Text(stringResource(R.string.setting_display_page_auto_compress_title)) },
+                        supportingContent = { Text(stringResource(R.string.setting_display_page_auto_compress_desc)) },
+                        trailingContent = {
+                            Switch(checked = displaySetting.enableAutoCompress, onCheckedChange = {
+                                updateDisplaySetting(displaySetting.copy(enableAutoCompress = it))
+                            })
+                        }
+                    )
+                    if (displaySetting.enableAutoCompress) {
+                        item(
+                            headlineContent = { Text(stringResource(R.string.setting_display_page_auto_compress_threshold_title)) },
+                            supportingContent = {
+                                Column {
+                                    Text(stringResource(R.string.setting_display_page_auto_compress_threshold_desc))
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Slider(
+                                            value = displaySetting.autoCompressThreshold,
+                                            onValueChange = {
+                                                updateDisplaySetting(displaySetting.copy(autoCompressThreshold = it))
+                                            },
+                                            valueRange = 0.1f..1f,
+                                            steps = 17,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        Text("${(displaySetting.autoCompressThreshold * 100).toInt()}%")
+                                    }
+                                }
+                            }
+                        )
+                    }
+                    item(
+                        headlineContent = { Text(stringResource(R.string.setting_display_page_swipe_to_conversation_map_title)) },
+                        supportingContent = { Text(stringResource(R.string.setting_display_page_swipe_to_conversation_map_desc)) },
+                        trailingContent = {
+                            Switch(checked = displaySetting.swipeToConversationMap, onCheckedChange = {
+                                updateDisplaySetting(displaySetting.copy(swipeToConversationMap = it))
+                            })
+                        },
+                    )
                     item(
                         headlineContent = { Text(stringResource(R.string.setting_page_color_mode)) },
                         supportingContent = {
@@ -205,6 +288,7 @@ fun SettingDisplayPage(vm: SettingVM = koinViewModel()) {
                             )
                         },
                     )
+                    batteryOptimizationItem(batteryOptimization)
                     if (displaySetting.enableNotificationOnMessageGeneration) {
                         item(
                             headlineContent = { Text(stringResource(R.string.setting_display_page_live_update_notification)) },
@@ -503,15 +587,24 @@ fun SettingDisplayPage(vm: SettingVM = koinViewModel()) {
                             )
                         }
                         item(
-                            headlineContent = { Text(stringResource(R.string.setting_display_page_enable_auto_scroll_title)) },
-                            supportingContent = { Text(stringResource(R.string.setting_display_page_enable_auto_scroll_desc)) },
-                            trailingContent = {
-                                Switch(
-                                    checked = displaySetting.enableAutoScroll,
-                                    onCheckedChange = {
-                                        updateDisplaySetting(displaySetting.copy(enableAutoScroll = it))
+                            headlineContent = { Text(stringResource(R.string.setting_display_page_chat_scroll_mode_title)) },
+                            supportingContent = {
+                                Column {
+                                    Text(stringResource(R.string.setting_display_page_chat_scroll_mode_desc))
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        ChatScrollMode.entries.forEach { mode ->
+                                            androidx.compose.material3.FilterChip(
+                                                selected = displaySetting.chatScrollMode == mode,
+                                                onClick = { updateDisplaySetting(displaySetting.copy(chatScrollMode = mode)) },
+                                                label = {
+                                                    Text(stringResource(if (mode == ChatScrollMode.PIN_MESSAGE)
+                                                        R.string.setting_display_page_chat_scroll_mode_pin
+                                                    else R.string.setting_display_page_chat_scroll_mode_follow))
+                                                }
+                                            )
+                                        }
                                     }
-                                )
+                                }
                             },
                         )
                         item(

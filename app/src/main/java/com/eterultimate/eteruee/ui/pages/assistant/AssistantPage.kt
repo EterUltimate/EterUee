@@ -59,7 +59,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import me.rerere.hugeicons.stroke.MoreVertical
 import com.eterultimate.eteruee.R
 import com.eterultimate.eteruee.Screen
-import com.eterultimate.eteruee.data.datastore.DEFAULT_ASSISTANTS_IDS
 import com.eterultimate.eteruee.data.datastore.Settings
 import com.eterultimate.eteruee.data.model.Assistant
 import com.eterultimate.eteruee.data.model.AssistantMemory
@@ -241,6 +240,7 @@ fun AssistantPage(vm: AssistantVM = koinViewModel()) {
     // 操作菜单 Bottom Sheet
     actionSheetAssistant?.let { assistant ->
         AssistantActionSheet(
+            canDelete = settings.assistants.size > 1,
             assistant = assistant,
             onDismiss = { actionSheetAssistant = null },
             onCopy = {
@@ -481,6 +481,7 @@ private fun AssistantItem(
 
 @Composable
 private fun AssistantActionSheet(
+    canDelete: Boolean,
     assistant: Assistant,
     onDismiss: () -> Unit,
     onCopy: () -> Unit,
@@ -532,7 +533,7 @@ private fun AssistantActionSheet(
             )
 
             // 删除选项（仅非默认助手显示）
-            if (assistant.id !in DEFAULT_ASSISTANTS_IDS) {
+            if (canDelete) {
                 ListItem(
                     headlineContent = {
                         Text(

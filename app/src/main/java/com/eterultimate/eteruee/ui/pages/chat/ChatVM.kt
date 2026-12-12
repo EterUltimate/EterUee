@@ -1,6 +1,12 @@
 package com.eterultimate.eteruee.ui.pages.chat
 
 import android.app.Application
+import androidx.compose.runtime.snapshotFlow
+import com.eterultimate.eteruee.AppScope
+import com.eterultimate.eteruee.data.files.ChatDraftStore
+import com.eterultimate.eteruee.data.model.ChatDraft
+import kotlinx.coroutines.flow.debounce
+import java.io.IOException
 import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -58,6 +64,9 @@ class ChatVM(
     private val analytics: FirebaseAnalytics,
     private val filesManager: FilesManager,
     private val favoriteRepository: FavoriteRepository,
+    private val draftStore: ChatDraftStore,
+    private val appScope: AppScope,
+    private val initialAssistantId: Uuid? = null,
 ) : ViewModel() {
     private val _conversationId: Uuid = Uuid.parse(id)
     val conversation: StateFlow<Conversation> = chatService.getConversationFlow(_conversationId)
@@ -91,20 +100,62 @@ class ChatVM(
     val mcpManager = chatService.mcpManager
 
 
+    private var draftLoaded = false
+    private var savedDraft = ChatDraft()
+
+    @OptIn(kotlinx.coroutines.FlowPreview::class)
+    private fun syncDraft() = viewModelScope.launch {
+        chatService.initializeConversation(_conversationId, initialAssistantId)
+        val draft = draftStore.load(_conversationId)
+        if (draft != null) {
+            savedDraft = draft
+            if (inputState.isEmpty() && !inputState.isEditing()) {
+                val id = draft.editingMessageId
+                val stale = id != null && conversation.value.getMessageNodeByMessageId(id)
+                    ?.messages?.firstOrNull { it.id == id }?.parts != draft.editingParts
+                inputState.restoreDraft(if (stale) draft.withoutEditing() else draft)
+            }
+        }
+        draftLoaded = true
+        launch {
+            draftStore.deletions.collect {
+                if (it == _conversationId) {
+                    savedDraft = ChatDraft()
+                    inputState.clearInput()
+                }
+            }
+        }
+        snapshotFlow { inputState.toDraft() }
+            .debounce { if (it.isEmpty()) 0L else 300L }
+            .collect { saveDraft(it) }
+    }
+
+    private suspend fun saveDraft(draft: ChatDraft) {
+        if (draft == savedDraft) return
+        try {
+            draftStore.save(_conversationId, draft)
+            savedDraft = draft
+        } catch (error: IOException) {
+            chatService.addError(error)
+        }
+    }
+
     init {
         // 添加对话引用
         chatService.addConversationReference(_conversationId)
 
         // 初始化对话
-        viewModelScope.launch {
-            chatService.initializeConversation(_conversationId)
-        }
+        syncDraft()
 
         // 记住对话ID, 方便下次启动恢复
         context.writeStringPreference("lastConversationId", _conversationId.toString())
     }
 
     override fun onCleared() {
+        if (draftLoaded) {
+            val finalDraft = inputState.toDraft()
+            appScope.launch { saveDraft(finalDraft) }
+        }
         super.onCleared()
         // 移除对话引用
         chatService.removeConversationReference(_conversationId)
@@ -214,19 +265,8 @@ class ChatVM(
         }
     }
 
-    fun handleCompressContext(additionalPrompt: String, targetTokens: Int, keepRecentMessages: Int): Job {
-        return viewModelScope.launch {
-            chatService.compressConversation(
-                _conversationId,
-                conversation.value,
-                additionalPrompt,
-                targetTokens,
-                keepRecentMessages
-            ).onFailure {
-                chatService.addError(it, title = context.getString(R.string.error_title_compress_conversation))
-            }
-        }
-    }
+    fun handleCompressContext(additionalPrompt: String, targetTokens: Int, keepRecentMessages: Int): Job =
+        chatService.compressConversation(_conversationId, additionalPrompt, targetTokens, keepRecentMessages)
 
     suspend fun forkMessage(message: UIMessage): Conversation {
         return chatService.forkConversationAtMessage(_conversationId, message.id)
@@ -301,7 +341,7 @@ class ChatVM(
 
     fun deleteConversation(conversation: Conversation): Job =
         viewModelScope.launch {
-            conversationRepo.deleteConversation(conversation)
+            chatService.deleteConversation(conversation.id)
         }
 
     fun updatePinnedStatus(conversation: Conversation) {

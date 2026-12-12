@@ -91,9 +91,18 @@ class EterUeeApp : Application() {
     private fun runDeferredStartupTasks() {
         val appScope = get<AppScope>()
         appScope.launch(Dispatchers.IO) {
+            com.eterultimate.eteruee.data.remote.ModelsDevUpdater(
+                context = this@EterUeeApp, client = get<okhttp3.OkHttpClient>(),
+            ).start()
+        }
+        appScope.launch(Dispatchers.IO) {
             delay(DEFERRED_STARTUP_DELAY_MS)
             launch { deleteTempFiles() }
             launch { syncManagedFiles() }
+            launch {
+                val repository = get<com.eterultimate.eteruee.data.repository.ConversationRepository>()
+                get<com.eterultimate.eteruee.data.files.ChatDraftStore>().pruneUnsaved(repository::existsConversationById)
+            }
             launch { incrementLaunchCount() }
         }
         appScope.launch {

@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -30,12 +29,10 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 import com.eterultimate.eteruee.ai.provider.CustomBody
 import com.eterultimate.eteruee.ai.provider.CustomHeader
-import com.eterultimate.eteruee.highlight.LocalHighlighter
 import com.eterultimate.eteruee.R
 import com.eterultimate.eteruee.ui.components.ui.CardGroup
-import com.eterultimate.eteruee.ui.components.richtext.HighlightCodeVisualTransformation
-import com.eterultimate.eteruee.ui.theme.JetbrainsMono
-import com.eterultimate.eteruee.ui.theme.LocalDarkMode
+import com.eterultimate.eteruee.ui.components.richtext.CodeTextField
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 
 private val jsonLenient = Json {
     ignoreUnknownKeys = true
@@ -132,10 +129,18 @@ fun CustomBodies(customBodies: List<CustomBody>, onUpdate: (List<CustomBody>) ->
 
         customBodies.forEachIndexed { index, body ->
             var bodyKey by remember(body.key) { mutableStateOf(body.key) }
-            var bodyValueString by remember(body.value) {
+            var lastParsed by remember { mutableStateOf(body.value) }
+            var bodyValueString by remember {
                 mutableStateOf(jsonLenient.encodeToString(JsonElement.serializer(), body.value))
             }
             var jsonParseError by remember { mutableStateOf<String?>(null) }
+            androidx.compose.runtime.LaunchedEffect(body.value) {
+                if (body.value != lastParsed) {
+                    lastParsed = body.value
+                    bodyValueString = jsonLenient.encodeToString(JsonElement.serializer(), body.value)
+                    jsonParseError = null
+                }
+            }
 
             CardGroup {
                 item(
@@ -155,12 +160,14 @@ fun CustomBodies(customBodies: List<CustomBody>, onUpdate: (List<CustomBody>) ->
                                 label = { Text(stringResource(R.string.assistant_page_body_key)) },
                                 modifier = Modifier.fillMaxWidth()
                             )
-                            OutlinedTextField(
+                            CodeTextField(
+                                language = "json",
                                 value = bodyValueString,
                                 onValueChange = { newString ->
                                     bodyValueString = newString
                                     try {
                                         val newJsonValue = jsonLenient.parseToJsonElement(newString)
+                                        lastParsed = newJsonValue
                                         val updatedBodies = customBodies.toMutableList()
                                         updatedBodies[index] =
                                             updatedBodies[index].copy(value = newJsonValue)
@@ -182,14 +189,7 @@ fun CustomBodies(customBodies: List<CustomBody>, onUpdate: (List<CustomBody>) ->
                                         Text(jsonParseError!!)
                                     }
                                 },
-                                minLines = 3,
-                                maxLines = 5,
-                                visualTransformation = HighlightCodeVisualTransformation(
-                                    language = "json",
-                                    highlighter = LocalHighlighter.current,
-                                    darkMode = LocalDarkMode.current
-                                ),
-                                textStyle = LocalTextStyle.current.merge(fontFamily = JetbrainsMono),
+                                lineLimits = TextFieldLineLimits.MultiLine(3, 5),
                             )
                         }
                     },

@@ -1,13 +1,13 @@
 ﻿package com.eterultimate.eteruee.ui.components.ai
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
@@ -19,23 +19,19 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Job
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Add01
 import me.rerere.hugeicons.stroke.MinusSign
 import com.eterultimate.eteruee.R
-import com.eterultimate.eteruee.ui.components.ui.RabbitLoadingIndicator
 
 @Composable
 fun CompressContextDialog(
@@ -43,146 +39,92 @@ fun CompressContextDialog(
     onConfirm: (additionalPrompt: String, targetTokens: Int, keepRecentMessages: Int) -> Job
 ) {
     var additionalPrompt by remember { mutableStateOf("") }
-    var selectedTokens by remember { mutableIntStateOf(2000) }
-    var keepRecentMessages by remember { mutableIntStateOf(32) }
+    var selectedTokens by remember { mutableStateOf(2000) }
+    var keep by remember { mutableStateOf("0") }
+    val recent = keep.toIntOrNull()
     val tokenOptions = listOf(500, 1000, 2000, 4000)
-    var currentJob by remember { mutableStateOf<Job?>(null) }
-    val isLoading = currentJob?.isActive == true
-
-    // Monitor job completion
-    LaunchedEffect(currentJob) {
-        currentJob?.join()
-        if (currentJob?.isCompleted == true && currentJob?.isCancelled == false) {
-            onDismiss()
-        }
-        currentJob = null
-    }
 
     AlertDialog(
-        onDismissRequest = {
-            if (!isLoading) {
-                onDismiss()
-            }
-        },
-        title = {
-            Text(stringResource(R.string.chat_page_compress_context_title))
-        },
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.chat_page_compress_context_title)) },
         text = {
             Column(
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                if (isLoading) {
-                    // Loading state
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        RabbitLoadingIndicator(
-                            modifier = Modifier.size(32.dp)
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Text(stringResource(R.string.chat_page_compressing))
-                    }
-                } else {
-                    Text(stringResource(R.string.chat_page_compress_context_desc))
-
-                    // Token size selector
-                    Text(
-                        text = stringResource(R.string.chat_page_compress_target_tokens),
-                        style = MaterialTheme.typography.labelMedium
-                    )
-                    SingleChoiceSegmentedButtonRow(
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        tokenOptions.forEachIndexed { index, tokens ->
-                            SegmentedButton(
-                                selected = selectedTokens == tokens,
-                                onClick = { selectedTokens = tokens },
-                                shape = SegmentedButtonDefaults.itemShape(
-                                    index = index,
-                                    count = tokenOptions.size
-                                )
-                            ) {
-                                Text("$tokens")
-                            }
-                        }
-                    }
-
-                    // Keep recent messages stepper：数字输入框会弹键盘，
-                    // 且清空/负数时显示值与实际值不一致（rikkahub 71dd98f88）
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = stringResource(R.string.chat_page_compress_keep_recent),
-                            style = MaterialTheme.typography.titleSmall,
-                            modifier = Modifier.weight(1f),
-                        )
-                        FilledTonalIconButton(
-                            onClick = { keepRecentMessages-- },
-                            enabled = keepRecentMessages > 0,
+                Text(stringResource(R.string.chat_page_compress_checkpoint_hint))
+                // Token size selector
+                Text(
+                    text = stringResource(R.string.chat_page_compress_target_tokens),
+                    style = MaterialTheme.typography.labelMedium
+                )
+                SingleChoiceSegmentedButtonRow(
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    tokenOptions.forEachIndexed { index, tokens ->
+                        SegmentedButton(
+                            selected = selectedTokens == tokens,
+                            onClick = { selectedTokens = tokens },
+                            shape = SegmentedButtonDefaults.itemShape(
+                                index = index,
+                                count = tokenOptions.size
+                            )
                         ) {
-                            Icon(HugeIcons.MinusSign, contentDescription = "Decrease")
-                        }
-                        Text(
-                            text = keepRecentMessages.toString(),
-                            style = MaterialTheme.typography.titleMediumEmphasized,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.widthIn(min = 40.dp),
-                        )
-                        FilledTonalIconButton(onClick = { keepRecentMessages++ }) {
-                            Icon(HugeIcons.Add01, contentDescription = "Increase")
+                            Text("$tokens")
                         }
                     }
-
-                    // Additional context input
-                    OutlinedTextField(
-                        value = additionalPrompt,
-                        onValueChange = { additionalPrompt = it },
-                        label = {
-                            Text(stringResource(R.string.chat_page_compress_additional_prompt))
-                        },
-                        placeholder = {
-                            Text(stringResource(R.string.chat_page_compress_additional_prompt_hint))
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        maxLines = 4,
-                    )
-
-                    // Warning text
-                    Text(
-                        text = stringResource(R.string.chat_page_compress_warning),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error
-                    )
                 }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    FilledTonalIconButton(
+                        onClick = { keep = ((recent ?: 1) - 1).toString() },
+                        enabled = (recent ?: 0) > 0,
+                    ) { Icon(HugeIcons.MinusSign, contentDescription = "Decrease") }
+                    OutlinedTextField(
+                        value = keep,
+                        onValueChange = { input ->
+                            if (input.isEmpty() || input.toIntOrNull()?.let { it >= 0 } == true) keep = input
+                        },
+                        modifier = Modifier.weight(1f),
+                        label = { Text(stringResource(R.string.chat_page_compress_keep_recent)) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                    )
+                    FilledTonalIconButton(
+                        onClick = { keep = ((recent ?: 0) + 1).toString() },
+                        enabled = recent != Int.MAX_VALUE,
+                    ) { Icon(HugeIcons.Add01, contentDescription = "Increase") }
+                }
+                // Additional context input
+                OutlinedTextField(
+                    value = additionalPrompt,
+                    onValueChange = { additionalPrompt = it },
+                    label = {
+                        Text(stringResource(R.string.chat_page_compress_additional_prompt))
+                    },
+                    placeholder = {
+                        Text(stringResource(R.string.chat_page_compress_additional_prompt_hint))
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    maxLines = 4,
+                )
+
             }
         },
         confirmButton = {
-            if (isLoading) {
-                TextButton(onClick = {
-                    currentJob?.cancel()
-                    currentJob = null
-                }) {
-                    Text(stringResource(R.string.cancel))
+            TextButton(
+                enabled = recent != null,
+                onClick = {
+                    onConfirm(additionalPrompt, selectedTokens, recent ?: 0)
+                    onDismiss()
                 }
-            } else {
-                TextButton(onClick = {
-                    currentJob = onConfirm(additionalPrompt, selectedTokens, keepRecentMessages)
-                }) {
-                    Text(stringResource(R.string.confirm))
-                }
-            }
+            ) { Text(stringResource(R.string.confirm)) }
         },
         dismissButton = {
-            if (!isLoading) {
-                TextButton(onClick = onDismiss) {
-                    Text(stringResource(R.string.cancel))
-                }
-            }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
         }
     )
 }
-

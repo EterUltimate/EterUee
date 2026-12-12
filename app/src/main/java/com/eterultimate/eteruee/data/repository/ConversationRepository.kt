@@ -1,6 +1,12 @@
 package com.eterultimate.eteruee.data.repository
 
 import android.database.sqlite.SQLiteBlobTooBigException
+import android.util.Log
+import kotlinx.serialization.SerializationException
+import com.eterultimate.eteruee.data.model.computePreview
+import com.eterultimate.eteruee.data.favorite.NodeFavoriteAdapter
+import com.eterultimate.eteruee.utils.replaceLoneSurrogates
+import com.eterultimate.eteruee.utils.splitSqliteMergedSurrogates
 import androidx.paging.Pager
 import androidx.paging.PagingConfig
 import androidx.paging.PagingData
@@ -20,6 +26,7 @@ import com.eterultimate.eteruee.data.db.dao.FavoriteDAO
 import com.eterultimate.eteruee.data.db.dao.MessageNodeDAO
 import com.eterultimate.eteruee.data.db.entity.ConversationEntity
 import com.eterultimate.eteruee.data.db.entity.MessageNodeEntity
+import com.eterultimate.eteruee.data.files.ChatDraftStore
 import com.eterultimate.eteruee.data.files.FilesManager
 import com.eterultimate.eteruee.data.model.Conversation
 import com.eterultimate.eteruee.data.model.MessageNode
@@ -34,6 +41,7 @@ class ConversationRepository(
     private val database: AppDatabase,
     private val filesManager: FilesManager,
     private val messageFtsManager: MessageFtsManager,
+    private val draftStore: ChatDraftStore,
 ) {
     companion object {
         private const val PAGE_SIZE = 20
@@ -86,6 +94,11 @@ class ConversationRepository(
             conversationSummaryToConversation(entity)
         }
     }
+
+    fun getAllConversationsPaging(sortByCreateTime: Boolean = false): Flow<PagingData<Conversation>> = Pager(
+        config = PagingConfig(pageSize = 30, enablePlaceholders = false),
+        pagingSourceFactory = { conversationDAO.getAllPaging(sortByCreateTime) }
+    ).flow.map { page -> page.map { conversationSummaryToConversation(it) } }
 
     fun getConversationsOfFolderPaging(folderId: Uuid): Flow<PagingData<Conversation>> = Pager(
         config = PagingConfig(
@@ -255,6 +268,16 @@ class ConversationRepository(
             conversationDAO.update(
                 conversationToConversationEntity(conversation)
             )
+            // Rewriting the nodes does not cascade to the polymorphic favorites table.
+            val id = conversation.id.toString()
+            val favorites = favoriteDAO.getFavoriteNodeIdsOfConversation(id)
+            if (favorites.isNotEmpty()) {
+                val remaining = conversation.messageNodes.mapTo(hashSetOf()) { it.id.toString() }
+                favorites.filterNot { it in remaining }
+                    .map { NodeFavoriteAdapter.buildRefKey(id, it) }
+                    .chunked(500)
+                    .forEach { favoriteDAO.deleteByRefKeys(it) }
+            }
             // 删除旧的节点，插入新的节点
             messageNodeDAO.deleteByConversation(conversation.id.toString())
             saveMessageNodes(conversation.id.toString(), conversation.messageNodes)
@@ -271,11 +294,13 @@ class ConversationRepository(
         }
         messageFtsManager.deleteConversation(conversation.id.toString())
         database.withDriverTransaction {
+            favoriteDAO.deleteNodeFavoritesOfConversation(conversation.id.toString())
             // message_node 会通过 CASCADE 自动删除
             conversationDAO.delete(
                 conversationToConversationEntity(conversation)
             )
         }
+        draftStore.discard(conversation.id)
         filesManager.deleteChatFiles(fullConversation.files)
     }
 
@@ -310,11 +335,12 @@ class ConversationRepository(
             createAt = conversation.createAt.toEpochMilli(),
             updateAt = conversation.updateAt.toEpochMilli(),
             assistantId = conversation.assistantId.toString(),
-            chatSuggestions = JsonInstant.encodeToString(conversation.chatSuggestions),
+            chatSuggestions = JsonInstant.encodeToString(conversation.chatSuggestions).replaceLoneSurrogates(),
             isPinned = conversation.isPinned,
             customSystemPrompt = conversation.customSystemPrompt ?: "",
             modeInjectionIds = JsonInstant.encodeToString(conversation.modeInjectionIds),
             lorebookIds = JsonInstant.encodeToString(conversation.lorebookIds),
+            preview = conversation.computePreview().replaceLoneSurrogates(),
             folderId = conversation.folderId?.toString() ?: "",
         )
     }
@@ -335,6 +361,7 @@ class ConversationRepository(
             customSystemPrompt = conversationEntity.customSystemPrompt.ifEmpty { null },
             modeInjectionIds = JsonInstant.decodeFromString(conversationEntity.modeInjectionIds),
             lorebookIds = JsonInstant.decodeFromString(conversationEntity.lorebookIds),
+            preview = conversationEntity.preview,
             folderId = conversationEntity.folderId.ifEmpty { null }?.let { Uuid.parse(it) },
         )
     }
@@ -375,6 +402,7 @@ class ConversationRepository(
             createAt = Instant.ofEpochMilli(entity.createAt),
             updateAt = Instant.ofEpochMilli(entity.updateAt),
             messageNodes = emptyList(),
+            preview = entity.preview,
             folderId = entity.folderId.ifEmpty { null }?.let { Uuid.parse(it) },
         )
     }
@@ -406,7 +434,7 @@ class ConversationRepository(
                 }
                 if (page.isEmpty()) break
                 page.forEach { entity ->
-                    val messages = JsonInstant.decodeFromString<List<UIMessage>>(entity.messages)
+                    val messages = decodeNodeMessages(entity) ?: return@forEach
                     val nodeId = Uuid.parse(entity.id)
                     nodes.add(
                         MessageNode(
@@ -423,13 +451,32 @@ class ConversationRepository(
         }
     }
 
+    private fun decodeNodeMessages(entity: MessageNodeEntity): List<UIMessage>? {
+        try {
+            return JsonInstant.decodeFromString<List<UIMessage>>(entity.messages)
+        } catch (e: SerializationException) {
+            // 旧版本写入的落单代理字符可能吞掉了 JSON 里的引号或反斜杠，先尝试还原
+            val repaired = entity.messages.splitSqliteMergedSurrogates()
+            if (repaired != entity.messages) {
+                try {
+                    return JsonInstant.decodeFromString<List<UIMessage>>(repaired).also {
+                        Log.w("ConversationRepository", "decodeNodeMessages: repaired node ${entity.id}")
+                    }
+                } catch (_: SerializationException) {
+                }
+            }
+            Log.e("ConversationRepository", "decodeNodeMessages: skip broken node ${entity.id}")
+            return null
+        }
+    }
+
     private suspend fun saveMessageNodes(conversationId: String, nodes: List<MessageNode>) {
         val entities = nodes.mapIndexed { index, node ->
             MessageNodeEntity(
                 id = node.id.toString(),
                 conversationId = conversationId,
                 nodeIndex = index,
-                messages = JsonInstant.encodeToString(node.messages),
+                messages = JsonInstant.encodeToString(node.messages).replaceLoneSurrogates(),
                 selectIndex = node.selectIndex
             )
         }
@@ -448,6 +495,7 @@ data class LightConversationEntity(
     val createAt: Long,
     val updateAt: Long,
     val folderId: String = "",
+    val preview: String = "",
 )
 
 data class ConversationPageResult(

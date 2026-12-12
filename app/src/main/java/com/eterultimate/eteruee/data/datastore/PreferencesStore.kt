@@ -61,6 +61,8 @@ import com.eterultimate.eteruee.search.SearchCommonOptions
 import com.eterultimate.eteruee.search.SearchServiceOptions
 import com.eterultimate.eteruee.shared.WebUiConfig
 import com.eterultimate.eteruee.tts.provider.TTSProviderSetting
+import com.eterultimate.eteruee.asr.ASRProviderSetting
+import com.eterultimate.eteruee.mediagen.provider.MediaGenerationProviderSetting
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.get
 import java.io.File
@@ -78,7 +80,7 @@ private const val READ_MAX_RETRIES = 3
 private var settingsDataStore: DataStore<Preferences>? = null
 
 // 进程内单例, 同一文件只能存在一个 DataStore 实例
-private val Context.settingsStore: DataStore<Preferences>
+internal val Context.settingsStore: DataStore<Preferences>
     get() = settingsDataStore ?: synchronized(SettingsStore::class) {
         settingsDataStore ?: createSettingsDataStore(applicationContext).also { settingsDataStore = it }
     }
@@ -168,6 +170,9 @@ class SettingsStore(
         val POSTGRES_GATEWAY_CONFIG = stringPreferencesKey("postgres_gateway_config")
 
         // TTS
+        val ASR_PROVIDERS = stringPreferencesKey("asr_providers")
+        val SELECTED_ASR_PROVIDER = stringPreferencesKey("selected_asr_provider")
+        val MEDIA_GENERATION_PROVIDERS = stringPreferencesKey("media_generation_providers")
         val TTS_PROVIDERS = stringPreferencesKey("tts_providers")
         val SELECTED_TTS_PROVIDER = stringPreferencesKey("selected_tts_provider")
         val DEFAULT_TTS_PLAYBACK_SPEED = floatPreferencesKey("default_tts_playback_speed")
@@ -241,6 +246,13 @@ class SettingsStore(
             preferences[WEBDAV_CONFIG] = JsonInstant.encodeToString(settings.webDavConfig)
             preferences[S3_CONFIG] = JsonInstant.encodeToString(settings.s3Config)
             preferences[POSTGRES_GATEWAY_CONFIG] = JsonInstant.encodeToString(settings.postgresGatewayConfig)
+            preferences[ASR_PROVIDERS] = JsonInstant.encodeToString(settings.asrProviders)
+            preferences[MEDIA_GENERATION_PROVIDERS] = JsonInstant.encodeToString(settings.mediaGenerationProviders)
+            if (settings.selectedASRProviderId != null) {
+                preferences[SELECTED_ASR_PROVIDER] = settings.selectedASRProviderId.toString()
+            } else {
+                preferences.remove(SELECTED_ASR_PROVIDER)
+            }
             preferences[TTS_PROVIDERS] = JsonInstant.encodeToString(settings.ttsProviders)
             if (settings.selectedTTSProviderId != null) {
                 preferences[SELECTED_TTS_PROVIDER] = settings.selectedTTSProviderId.toString()
@@ -335,6 +347,9 @@ class SettingsStore(
                 postgresGatewayConfig = preferences[POSTGRES_GATEWAY_CONFIG]?.let {
                     JsonInstant.decodeFromString(it)
                 } ?: PostgresGatewayConfig(),
+                asrProviders = JsonInstant.decodeFromString(preferences[ASR_PROVIDERS] ?: "[]"),
+                selectedASRProviderId = preferences[SELECTED_ASR_PROVIDER]?.let { Uuid.parse(it) },
+                mediaGenerationProviders = JsonInstant.decodeFromString(preferences[MEDIA_GENERATION_PROVIDERS] ?: "[]"),
                 ttsProviders = preferences[TTS_PROVIDERS]?.let {
                     JsonInstant.decodeFromString(it)
                 } ?: emptyList(),
@@ -391,12 +406,7 @@ class SettingsStore(
                     )
                 } else normalizedProvider
             }.toMutableList()
-            val assistants = it.assistants.ifEmpty { DEFAULT_ASSISTANTS }.toMutableList()
-            DEFAULT_ASSISTANTS.forEach { defaultAssistant ->
-                if (assistants.none { it.id == defaultAssistant.id }) {
-                    assistants.add(defaultAssistant.copy())
-                }
-            }
+            val assistants = it.assistants.ifEmpty { DEFAULT_ASSISTANTS }
             val ttsProviders = it.ttsProviders.ifEmpty { DEFAULT_TTS_PROVIDERS }.toMutableList()
             DEFAULT_TTS_PROVIDERS.forEach { defaultTTSProvider ->
                 if (ttsProviders.none { provider -> provider.id == defaultTTSProvider.id }) {
@@ -412,6 +422,7 @@ class SettingsStore(
             it.copy(
                 providers = providers,
                 assistants = assistants,
+                assistantId = it.assistantId.takeIf { id -> assistants.any { a -> a.id == id } } ?: assistants.first().id,
                 ttsProviders = ttsProviders,
                 mcpServers = mcpServers,
             )
@@ -458,10 +469,12 @@ class SettingsStore(
                         }.toSet()
                     )
                 },
+                asrProviders = settings.asrProviders.distinctBy { it.id },
+                mediaGenerationProviders = settings.mediaGenerationProviders.distinctBy { it.id },
                 ttsProviders = settings.ttsProviders.distinctBy { it.id },
-                favoriteModels = settings.favoriteModels.filter { uuid ->
-                    settings.providers.flatMap { it.models }.any { it.id == uuid }
-                },
+                favoriteModels = normalizeFavoriteModels(
+                    settings.favoriteModels, settings.providers, settings.mediaGenerationProviders,
+                ),
                 modeInjections = settings.modeInjections.distinctBy { it.id },
                 lorebooks = settings.lorebooks.distinctBy { it.id },
                 quickMessages = settings.quickMessages.distinctBy { it.id },
@@ -636,6 +649,9 @@ data class Settings(
     val webDavConfig: WebDavConfig = WebDavConfig(),
     val s3Config: S3Config = S3Config(),
     val postgresGatewayConfig: PostgresGatewayConfig = PostgresGatewayConfig(),
+    val asrProviders: List<ASRProviderSetting> = emptyList(),
+    val selectedASRProviderId: Uuid? = null,
+    val mediaGenerationProviders: List<MediaGenerationProviderSetting> = emptyList(),
     val ttsProviders: List<TTSProviderSetting> = DEFAULT_TTS_PROVIDERS,
     val selectedTTSProviderId: Uuid = DEFAULT_SYSTEM_TTS_ID,
     val defaultTTSPlaybackSpeed: Float = 1.0f,
@@ -678,14 +694,31 @@ enum class ChatFontFamily {
 }
 
 @Serializable
+enum class ChatScrollMode {
+    // 用户消息停在顶部，回复在下方展开
+    @SerialName("pin_message")
+    PIN_MESSAGE,
+
+    // 滚到底部并跟随回复输出
+    @SerialName("follow_reply")
+    FOLLOW_REPLY,
+}
+
+@Serializable
 data class DisplaySetting(
     val userAvatar: Avatar = Avatar.Dummy,
     val userNickname: String = "",
     val useAppIconStyleLoadingIndicator: Boolean = true,
     val showUserAvatar: Boolean = true,
     val showAssistantBubble: Boolean = false,
-    val showModelIcon: Boolean = true,
-    val showModelName: Boolean = true,
+    val showModelIcon: Boolean = false,
+    val showModelName: Boolean = false,
+    val splitAssistantBubbles: Boolean = false,
+    val textThinkingStyle: Boolean = false,
+    val enableQuoteHighlight: Boolean = false,
+    val enableAutoCompress: Boolean = true,
+    val autoCompressThreshold: Float = 0.8f,
+    val swipeToConversationMap: Boolean = true,
     val showDateBelowName: Boolean = false,
     val showTokenUsage: Boolean = true,
     val showThinkingContent: Boolean = true,
@@ -707,7 +740,9 @@ data class DisplaySetting(
     val pasteLongTextAsFile: Boolean = false,
     val pasteLongTextThreshold: Int = 1000,
     val sendOnEnter: Boolean = false,
-    val enableAutoScroll: Boolean = true,
+    // Read the old flag as a default when opening a pre-migration backup.
+    private val enableAutoScroll: Boolean = true,
+    val chatScrollMode: ChatScrollMode = if (enableAutoScroll) ChatScrollMode.FOLLOW_REPLY else ChatScrollMode.PIN_MESSAGE,
     val enableLatexRendering: Boolean = true,
     val enableBlurEffect: Boolean = false,
     val chatFontFamily: ChatFontFamily = ChatFontFamily.DEFAULT,
@@ -771,6 +806,9 @@ fun Settings.getAssistantById(id: Uuid): Assistant? {
 
 fun Settings.getQuickMessagesOfAssistant(assistant: Assistant) =
     quickMessages.filter { it.id in assistant.quickMessageIds }
+
+fun Settings.getSelectedASRProvider(): ASRProviderSetting? =
+    asrProviders.find { it.id == selectedASRProviderId } ?: asrProviders.firstOrNull()
 
 fun Settings.getSelectedTTSProvider(): TTSProviderSetting? {
     return if (selectedTTSProviderId != null) {

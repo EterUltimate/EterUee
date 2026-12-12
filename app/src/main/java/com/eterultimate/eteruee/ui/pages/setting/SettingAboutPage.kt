@@ -103,7 +103,7 @@ fun SettingAboutPage() {
                     ) {
                         AsyncImage(
                             model = R.mipmap.ic_launcher,
-                            contentDescription = "Logo",
+                            contentDescription = stringResource(R.string.app_name),
                             modifier = Modifier
                                 .clip(RoundedCornerShape(0.dp))
                                 .size(150.dp)

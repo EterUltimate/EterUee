@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="chat_message_usage_title">用量</string>
+  <string name="chat_message_usage_steps">%1$d 個步驟</string>
+  <string name="chat_message_usage_context_short">%1$s 上下文</string>
+  <string name="chat_message_usage_cached_short">（%1$s 已快取）</string>
+  <string name="chat_message_usage_context">上下文</string>
+  <string name="chat_message_usage_step_count">步數</string>
+  <string name="chat_message_usage_input">輸入</string>
+  <string name="chat_message_usage_cached">已快取</string>
+  <string name="chat_message_usage_output">輸出</string>
+  <string name="chat_message_usage_total_input">總輸入</string>
+  <string name="chat_message_usage_total_cached">快取總計</string>
+  <string name="chat_message_usage_total_output">總輸出</string>
+  <string name="chat_message_usage_speed">速度</string>
+  <string name="chat_message_usage_duration">時長</string>
+  <string name="chain_of_thought_summary_tools">調用了 %1$d 個工具</string>
+  <string name="chain_of_thought_summary_steps">%1$d 個步驟</string>
+  <string name="markdown_table_title">表格</string>
+  <string name="download">下載</string>
+</resources>

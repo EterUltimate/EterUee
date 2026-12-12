@@ -1,0 +1,26 @@
+<resources>
+    <string name="sync_shell_tasks">Tasks (%1$d)</string>
+    <string name="sync_shell_workspace">Workspace</string>
+    <string name="sync_shell_running_notification">Running %1$d background commands</string>
+    <string name="sync_shell_empty">No background tasks</string>
+    <string name="sync_shell_running">Running</string>
+    <string name="sync_shell_completed">Completed</string>
+    <string name="sync_shell_killed">Stopped</string>
+    <string name="sync_shell_failed">Failed</string>
+    <string name="sync_shell_log">Show log</string>
+    <string name="sync_shell_hide">Hide log</string>
+    <string name="sync_shell_stop">Stop</string>
+    <string name="sync_shell_mounts">Shared storage mounts</string>
+    <string name="sync_shell_mount_help">New Linux commands can access these folders with the existing app permissions. Removing a folder does not affect running commands.</string>
+    <string name="sync_shell_mount_error">Choose an accessible absolute folder path under /storage or /sdcard.</string>
+    <string name="sync_shell_remove">Remove</string>
+    <string name="sync_shell_add">Mount folder</string>
+    <string name="sync_shell_ssh_jump">Use an SSH jump host</string>
+    <string name="sync_shell_ssh_jump_key">Use a private key for the jump host</string>
+    <string name="sync_shell_ssh_jump_fingerprint">Jump host SHA256 fingerprint</string>
+    <string name="sync_shell_ssh_target_fingerprint">Target SHA256 fingerprint</string>
+    <string name="sync_shell_ssh_pin_help">Enter verified SHA256 fingerprints for both hosts before connecting.</string>
+    <string name="sync_shell_ssh_changed">Host key changed</string>
+    <string name="sync_shell_ssh_verify">Verify the SSH host key</string>
+    <string name="sync_shell_ssh_trust">Use verified key</string>
+</resources>

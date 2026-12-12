@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="assistant_page_local_tools_phone_use_title">Phone Use</string>
+  <string name="assistant_page_local_tools_phone_use_desc">允许助手读取屏幕并操作其他应用。每次任务都要经你确认，可通过悬浮按钮停止。</string>
+  <string name="phone_use_confirm_task">允许“%1$s”在本次任务中操作手机吗？屏幕文字、截图和应用名称可能发送给所选模型。助手可以打开应用、点击、滑动和输入文字。点按悬浮的“停止”按钮可结束任务。</string>
+  <string name="phone_use_allow_task">允许本次任务</string>
+  <string name="phone_use_stop">停止 · %1$s</string>
+  <string name="assistant_page_local_tools_phone_use_service_off">无障碍服务已关闭。请将此开关关闭再打开，以进入设置。若该选项在系统中呈灰色不可用，请先在\"应用信息\"中为此应用允许受限设置。并且将应用的自启动开关打开，可以避免无障碍权限被频繁收回。</string>
+  <string name="assistant_page_local_tools_phone_use_enable_service">在无障碍设置中开启 \"EterUee Phone Use\"</string>
+  <string name="assistant_page_local_tools_phone_use_service_stopped">无障碍服务已被系统停止，但系统设置里仍显示开启（部分手机在最近任务中划掉应用后会这样）。请将此开关关闭再打开以进入设置，然后把 \"EterUee Phone Use\" 关闭再重新打开。在最近任务中锁定 EterUee 并允许自启动，可以避免再次发生。</string>
+  <string name="assistant_page_local_tools_phone_use_restart_service">请在无障碍设置中将 \"EterUee Phone Use\" 关闭再重新打开</string>
+  <string name="assistant_page_local_tools_phone_use_floating_window_required">请允许 EterUee 在其他应用上方显示停止按钮，再回来开启 Phone Use。</string>
+  <string name="phone_use_accessibility_description">启用 Phone Use 工具后，允许 AI 助手读取屏幕并为您执行点按、滑动和文本输入。除非助手正在运行您请求的任务，否则不会执行任何操作。</string>
+  <string name="chat_message_tool_phone_use_observe">读取屏幕</string>
+  <string name="chat_message_tool_phone_use_screenshot">截图</string>
+  <string name="chat_message_tool_phone_use_tap">点击</string>
+  <string name="chat_message_tool_phone_use_tap_target">点击 %1$s</string>
+  <string name="chat_message_tool_phone_use_long_press">长按</string>
+  <string name="chat_message_tool_phone_use_long_press_target">长按 %1$s</string>
+  <string name="chat_message_tool_phone_use_swipe">滑动</string>
+  <string name="chat_message_tool_phone_use_swipe_path">滑动 %1$s → %2$s</string>
+  <string name="chat_message_tool_phone_use_scroll_up">向上滚动</string>
+  <string name="chat_message_tool_phone_use_scroll_down">向下滚动</string>
+  <string name="chat_message_tool_phone_use_scroll_left">向左滚动</string>
+  <string name="chat_message_tool_phone_use_scroll_right">向右滚动</string>
+  <string name="chat_message_tool_phone_use_type">输入文本</string>
+  <string name="chat_message_tool_phone_use_type_text">输入文本：%1$s</string>
+  <string name="chat_message_tool_phone_use_press_back">按返回键</string>
+  <string name="chat_message_tool_phone_use_press_home">前往主屏幕</string>
+  <string name="chat_message_tool_phone_use_press_recents">打开最近使用的应用</string>
+  <string name="chat_message_tool_phone_use_press_notifications">打开通知</string>
+  <string name="chat_message_tool_phone_use_press_enter">按 Enter 键</string>
+  <string name="chat_message_tool_phone_use_open_app">打开应用</string>
+  <string name="chat_message_tool_phone_use_open_app_name">打开应用：%1$s</string>
+  <string name="chat_message_tool_phone_use_list_apps">列出应用</string>
+  <string name="chat_message_tool_phone_use_wait">等待 %1$s 秒</string>
+</resources>

@@ -86,6 +86,8 @@ import me.rerere.hugeicons.stroke.Tools
 import me.rerere.hugeicons.stroke.VideoReplay
 import me.rerere.hugeicons.stroke.VolumeHigh
 import com.eterultimate.eteruee.R
+import com.eterultimate.eteruee.phoneuse.PHONE_USE_TOOL_NAME
+import com.eterultimate.eteruee.phoneuse.PhoneUseToolUI
 import com.eterultimate.eteruee.data.event.AppEvent
 import com.eterultimate.eteruee.data.event.AppEventBus
 import com.eterultimate.eteruee.data.repository.MemoryRepository
@@ -93,6 +95,12 @@ import com.eterultimate.eteruee.ui.components.richtext.HighlightCodeBlock
 import com.eterultimate.eteruee.ui.components.richtext.MarkdownBlock
 import com.eterultimate.eteruee.ui.components.richtext.ZoomableAsyncImage
 import com.eterultimate.eteruee.ui.components.ui.ChainOfThoughtScope
+import com.eterultimate.eteruee.ui.components.ui.ChainOfThoughtStyle
+import com.eterultimate.eteruee.ui.components.ui.stepLabelColor
+import com.eterultimate.eteruee.ui.components.ui.stepLabelTextStyle
+import com.eterultimate.eteruee.ui.components.ui.stepIconTint
+import com.eterultimate.eteruee.ui.components.ui.stepLabelMaxLines
+import kotlinx.serialization.json.JsonNull
 import com.eterultimate.eteruee.ui.components.ui.DotLoading
 import com.eterultimate.eteruee.ui.components.ui.Favicon
 import com.eterultimate.eteruee.ui.components.ui.FaviconRow
@@ -147,6 +155,7 @@ private fun getToolIcon(toolName: String, action: String?) = when (toolName) {
     ToolNames.SCRAPE_WEB -> HugeIcons.GlobalSearch
     ToolNames.GET_TIME_INFO -> HugeIcons.Time02
     ToolNames.SCREEN_TIME -> HugeIcons.SmartPhone01
+    PHONE_USE_TOOL_NAME -> PhoneUseToolUI.icon(action)
     ToolNames.CLIPBOARD -> HugeIcons.Clipboard
     ToolNames.TTS -> HugeIcons.VolumeHigh
     ToolNames.ASK_USER -> HugeIcons.BubbleChatQuestion
@@ -166,39 +175,12 @@ private fun screenTimeApps(content: JsonElement?): List<JsonElement> =
     (content?.jsonObjectOrNull?.get("apps") as? JsonArray)?.toList() ?: emptyList()
 
 @Composable
-fun ChainOfThoughtScope.ChatMessageToolStep(
-    tool: UIMessagePart.Tool,
-    loading: Boolean = false,
-    onToolApproval: ((toolCallId: String, approved: Boolean, reason: String) -> Unit)? = null,
-    onToolAnswer: ((toolCallId: String, answer: String) -> Unit)? = null,
-) {
-    val isAskUser = tool.toolName == ToolNames.ASK_USER
-
-    if (isAskUser) {
-        AskUserToolStep(tool = tool, loading = loading, onToolAnswer = onToolAnswer)
-        return
-    }
-    var showResult by remember { mutableStateOf(false) }
-    var showDenyDialog by remember { mutableStateOf(false) }
-    var expanded by remember { mutableStateOf(true) }
-    val eventBus: AppEventBus = koinInject()
-    val scope = rememberCoroutineScope()
-    val isPending = tool.isPending
-    val isDenied = tool.approvalState is ToolApprovalState.Denied
+internal fun toolStepTitle(tool: UIMessagePart.Tool): String {
     val arguments = tool.inputAsJson()
     val memoryAction = arguments.getStringContent("action")
-    val content = if (tool.isExecuted) {
-        runCatching {
-            JsonInstant.parseToJsonElement(
-                tool.output.filterIsInstance<UIMessagePart.Text>().joinToString("\n") { it.text }
-            )
-        }.getOrElse { JsonObject(emptyMap()) }
-    } else {
-        null
-    }
-    val images = tool.output.filterIsInstance<UIMessagePart.Image>()
-
-    val title = when (tool.toolName) {
+    return when (tool.toolName) {
+        "shell_execute" -> arguments.getStringContent("description")?.trim()?.takeIf { it.isNotEmpty() }?.take(160)
+            ?: stringResource(R.string.chat_message_tool_call_generic, tool.toolName)
         ToolNames.MEMORY -> when (memoryAction) {
             MemoryActions.CREATE -> stringResource(R.string.chat_message_tool_create_memory)
             MemoryActions.EDIT -> stringResource(R.string.chat_message_tool_edit_memory)
@@ -214,6 +196,7 @@ fun ChainOfThoughtScope.ChatMessageToolStep(
         ToolNames.SCRAPE_WEB -> stringResource(R.string.chat_message_tool_scrape_web)
         ToolNames.GET_TIME_INFO -> stringResource(R.string.chat_message_tool_get_time)
         ToolNames.SCREEN_TIME -> stringResource(R.string.chat_message_tool_screen_time)
+        PHONE_USE_TOOL_NAME -> PhoneUseToolUI.title(arguments)
         ToolNames.CLIPBOARD -> when (memoryAction) {
             ClipboardActions.READ -> stringResource(R.string.chat_message_tool_clipboard_read)
             ClipboardActions.WRITE -> stringResource(R.string.chat_message_tool_clipboard_write)
@@ -248,6 +231,43 @@ fun ChainOfThoughtScope.ChatMessageToolStep(
 
         else -> stringResource(R.string.chat_message_tool_call_generic, tool.toolName)
     }
+}
+
+@Composable
+fun ChainOfThoughtScope.ChatMessageToolStep(
+    tool: UIMessagePart.Tool,
+    loading: Boolean = false,
+    onToolApproval: ((toolCallId: String, approved: Boolean, reason: String) -> Unit)? = null,
+    onToolAnswer: ((toolCallId: String, answer: String) -> Unit)? = null,
+) {
+    val isAskUser = tool.toolName == ToolNames.ASK_USER
+
+    if (isAskUser) {
+        AskUserToolStep(tool = tool, loading = loading, onToolAnswer = onToolAnswer)
+        return
+    }
+    var showResult by remember { mutableStateOf(false) }
+    var showDenyDialog by remember { mutableStateOf(false) }
+    var expanded by remember(style) { mutableStateOf(style == ChainOfThoughtStyle.CARD) }
+    val eventBus: AppEventBus = koinInject()
+    val scope = rememberCoroutineScope()
+    val isPending = tool.isPending
+    val isDenied = tool.approvalState is ToolApprovalState.Denied
+    val arguments = tool.inputAsJson()
+    val memoryAction = arguments.getStringContent("action")
+    val content = if (tool.isExecuted) {
+        runCatching {
+            JsonInstant.parseToJsonElement(
+                tool.output.filterIsInstance<UIMessagePart.Text>().joinToString("\n") { it.text }
+            )
+        }.getOrElse { JsonObject(emptyMap()) }
+    } else {
+        null
+    }
+    val images = tool.output.filterIsInstance<UIMessagePart.Image>()
+
+    val title = toolStepTitle(tool)
+    val failed = isDenied || content?.jsonObjectOrNull?.get("error").let { it != null && it !is JsonNull }
 
     // 判断是否有额外内容需要显示
     val hasExtraContent = when (tool.toolName) {
@@ -269,6 +289,7 @@ fun ChainOfThoughtScope.ChatMessageToolStep(
 
     ControlledChainOfThoughtStep(
         expanded = expanded,
+        contentVisible = expanded || isPending || isDenied || images.isNotEmpty(),
         onExpandedChange = { expanded = it },
         icon = {
             if (loading) {
@@ -280,17 +301,17 @@ fun ChainOfThoughtScope.ChatMessageToolStep(
                     imageVector = getToolIcon(tool.toolName, memoryAction),
                     contentDescription = null,
                     modifier = Modifier.size(16.dp),
-                    tint = LocalContentColor.current.copy(alpha = 0.7f)
+                    tint = stepIconTint(failed = failed)
                 )
             }
         },
         label = {
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.secondary,
+                style = stepLabelTextStyle,
+                color = stepLabelColor(failed = failed),
                 modifier = Modifier.shimmer(isLoading = loading),
-                maxLines = 2,
+                maxLines = stepLabelMaxLines,
                 overflow = TextOverflow.Ellipsis,
             )
         },
@@ -1065,7 +1086,7 @@ private fun ChainOfThoughtScope.AskUserToolStep(
 
     val firstQuestion = questions.firstOrNull()?.question ?: "..."
 
-    var expanded by remember { mutableStateOf(true) }
+    var expanded by remember(style, isPending) { mutableStateOf(style == ChainOfThoughtStyle.CARD || isPending) }
 
     ControlledChainOfThoughtStep(
         expanded = expanded,
@@ -1078,7 +1099,7 @@ private fun ChainOfThoughtScope.AskUserToolStep(
                     imageVector = HugeIcons.BubbleChatQuestion,
                     contentDescription = null,
                     modifier = Modifier.size(16.dp),
-                    tint = LocalContentColor.current.copy(alpha = 0.7f)
+                    tint = stepIconTint()
                 )
             }
         },
@@ -1088,10 +1109,10 @@ private fun ChainOfThoughtScope.AskUserToolStep(
                     R.string.chat_message_tool_ask_questions,
                     questions.size
                 ),
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.secondary,
+                style = stepLabelTextStyle,
+                color = stepLabelColor(),
                 modifier = Modifier.shimmer(isLoading = loading),
-                maxLines = 2,
+                maxLines = stepLabelMaxLines,
                 overflow = TextOverflow.Ellipsis,
             )
         },

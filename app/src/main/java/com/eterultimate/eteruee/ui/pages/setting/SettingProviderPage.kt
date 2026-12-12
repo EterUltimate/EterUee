@@ -1,5 +1,6 @@
 package com.eterultimate.eteruee.ui.pages.setting
 
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import android.net.Uri
 import me.rerere.hugeicons.HugeIcons
@@ -71,8 +72,11 @@ import io.github.g00fy2.quickie.QRResult
 import io.github.g00fy2.quickie.ScanQRCode
 import com.eterultimate.eteruee.ai.provider.ProviderSetting
 import com.eterultimate.eteruee.R
+import com.eterultimate.eteruee.ui.pages.setting.components.MediaSettingsButton
 import com.eterultimate.eteruee.Screen
 import com.eterultimate.eteruee.data.datastore.RECOMMENDED_PROVIDERS
+import com.eterultimate.eteruee.data.datastore.copyForRecommendation
+import com.eterultimate.eteruee.data.datastore.recommendationForDisplay
 import com.eterultimate.eteruee.ui.components.nav.BackButton
 import com.eterultimate.eteruee.ui.components.ui.AutoAIIcon
 import com.eterultimate.eteruee.ui.components.ui.Tag
@@ -124,9 +128,10 @@ fun SettingProviderPage(vm: SettingVM = koinViewModel()) {
                     BackButton()
                 },
                 actions = {
+                    MediaSettingsButton(settings, vm::updateSettings)
                     RecommendProviderButton { provider ->
                         vm.updateSettings { it.copy(
-                                providers = listOf(provider.copyProvider(Uuid.random())) + it.providers
+                                providers = listOf(provider.copyForRecommendation()) + it.providers
                             ) }
                     }
                     ImportProviderButton { imported ->
@@ -164,7 +169,7 @@ fun SettingProviderPage(vm: SettingVM = koinViewModel()) {
                 trailingIcon = {
                     if (searchQuery.isNotEmpty()) {
                         IconButton(onClick = { searchQuery = "" }) {
-                            Icon(HugeIcons.Cancel01, contentDescription = "Clear")
+                            Icon(HugeIcons.Cancel01, contentDescription = stringResource(R.string.clear))
                         }
                     }
                 },
@@ -260,17 +265,21 @@ private fun RecommendProviderButton(
                     style = MaterialTheme.typography.titleLarge,
                     modifier = Modifier.padding(bottom = 4.dp)
                 )
-                RECOMMENDED_PROVIDERS.forEach { provider ->
-                    RecommendProviderItem(
-                        provider = provider,
-                        onAdd = {
-                            onAdd(provider)
-                            toaster.show(
-                                importSuccessMessage,
-                                type = ToastType.Success
-                            )
-                        }
-                    )
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(RECOMMENDED_PROVIDERS.size) { index ->
+                        val provider = RECOMMENDED_PROVIDERS[index]
+                        RecommendProviderItem(
+                            provider = provider,
+                            onAdd = {
+                                showSheet = false
+                                onAdd(provider)
+                                toaster.show(
+                                    importSuccessMessage,
+                                    type = ToastType.Success
+                                )
+                            }
+                        )
+                    }
                 }
             }
         }
@@ -310,7 +319,7 @@ private fun RecommendProviderItem(
                 )
                 ProvideTextStyle(MaterialTheme.typography.labelSmall) {
                     CompositionLocalProvider(LocalContentColor provides LocalContentColor.current.copy(alpha = 0.7f)) {
-                        provider.description()
+                        provider.recommendationForDisplay().shortDescription()
                     }
                 }
             }
@@ -539,7 +548,7 @@ private fun AddButton(onAdd: (ProviderSetting) -> Unit) {
             dialogState.open(ProviderSetting.OpenAI())
         }
     ) {
-        Icon(HugeIcons.Add01, "Add")
+        Icon(HugeIcons.Add01, stringResource(R.string.add))
     }
 
     if (dialogState.isEditing) {
@@ -624,7 +633,7 @@ private fun ProviderItem(
                 )
                 ProvideTextStyle(MaterialTheme.typography.labelSmall) {
                     CompositionLocalProvider(LocalContentColor provides LocalContentColor.current.copy(alpha = 0.7f)) {
-                        provider.shortDescription()
+                        provider.recommendationForDisplay().shortDescription()
                     }
                 }
                 FlowRow(

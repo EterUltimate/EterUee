@@ -13,6 +13,7 @@ import androidx.lifecycle.ProcessLifecycleOwner
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -432,15 +433,19 @@ class ChatService(
         regenerateAssistantMsg: Boolean = true
     ) {
         val session = getOrCreateSession(conversationId)
-        session.getJob()?.cancel()
+        val previous = session.getJob()
+        previous?.cancel()
 
         val job = appScope.launch {
             try {
+                previous?.join()
+                session.cancelMetadata()
                 val conversation = session.state.value
+                if (conversation.getMessageNodeByMessageId(message.id) == null) return@launch
 
                 if (message.role == MessageRole.USER) {
                     // 如果是用户消息，则截止到当前消息
-                    val node = conversation.getMessageNodeByMessage(message)
+                    val node = conversation.getMessageNodeByMessageId(message.id) ?: return@launch
                     val indexAt = conversation.messageNodes.indexOf(node)
                     val newConversation = conversation.copy(
                         messageNodes = conversation.messageNodes.subList(0, indexAt + 1)
@@ -449,7 +454,7 @@ class ChatService(
                     handleMessageComplete(conversationId)
                 } else {
                     if (regenerateAssistantMsg) {
-                        val node = conversation.getMessageNodeByMessage(message)
+                        val node = conversation.getMessageNodeByMessageId(message.id) ?: return@launch
                         val nodeIndex = conversation.messageNodes.indexOf(node)
                         handleMessageComplete(conversationId, messageRange = 0..<nodeIndex)
                     } else {
@@ -592,6 +597,7 @@ class ChatService(
 
             // start generating
             val session = getOrCreateSession(conversationId)
+            var receivedChunk = false
             var lastSaved = System.nanoTime()
             generationHandler.generateText(
                 checkpointTools = true,
@@ -676,7 +682,7 @@ class ChatService(
                         )
                     }
                 },
-            ).onCompletion {
+            ).onCompletion { cause ->
                 // 取消 Live Update 通知
                 cancelLiveUpdateNotification(conversationId)
 
@@ -689,8 +695,22 @@ class ChatService(
                 )
                 updateConversation(conversationId, updatedConversation)
 
+                // A cancelled stream never reaches the normal final save. Persist only a captured
+                // tail, without recreating a deleted conversation or starting title generation.
+                if (receivedChunk && cause != null && cause !is OutOfMemoryError) {
+                    withContext(NonCancellable) {
+                        try {
+                            if (sessions[conversationId] === session && conversationRepo.existsConversationById(conversationId)) {
+                                conversationRepo.updateConversation(updatedConversation)
+                            }
+                        } catch (saveError: Exception) {
+                            addError(saveError, conversationId, title = context.getString(R.string.error_title_operation))
+                        }
+                    }
+                }
+
                 // Show notification if app is not in foreground
-                if (!isForeground.value && settings.displaySetting.enableNotificationOnMessageGeneration) {
+                if (cause == null && !isForeground.value && settings.displaySetting.enableNotificationOnMessageGeneration) {
                     sendGenerationDoneNotification(conversationId, senderName)
                 }
             }.collect { chunk ->
@@ -699,6 +719,7 @@ class ChatService(
                         val updatedConversation = getConversationFlow(conversationId).value
                             .updateCurrentMessages(chunk.messages)
                         updateConversation(conversationId, updatedConversation)
+                        receivedChunk = true
                         if (chunk.afterTools != null || System.nanoTime() - lastSaved >= 30_000_000_000L) {
                             // Flush the complete tool result before starting another provider request.
                             saveConversation(conversationId, updatedConversation)

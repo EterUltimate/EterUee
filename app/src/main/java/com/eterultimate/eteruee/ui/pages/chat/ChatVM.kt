@@ -407,6 +407,18 @@ class ChatVM(
         }
     }
 
+    // Drawer rows contain previews only. A failed full read must never become an empty conversation.
+    private suspend fun readConversation(id: Uuid): Conversation? {
+        return try {
+            conversationRepo.getConversationById(id)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            chatService.addError(error, id)
+            null
+        }
+    }
+
     fun moveConversationToAssistant(conversation: Conversation, targetAssistantId: Uuid) {
         viewModelScope.launch {
             if (loadState != ChatLoadState.Ready || conversationJobs.value[conversation.id]?.isActive == true ||
@@ -414,7 +426,7 @@ class ChatVM(
             val conversationFull = if (conversation.id == _conversationId) {
                 this@ChatVM.conversation.value
             } else {
-                conversationRepo.getConversationById(conversation.id) ?: return@launch
+                readConversation(conversation.id) ?: return@launch
             }
             // 文件夹是助手内分组，切换助手后原文件夹在新助手下不可见，需清空归属避免会话丢失
             val updatedConversation = conversationFull.copy(
@@ -440,7 +452,7 @@ class ChatVM(
 
     fun generateTitle(conversation: Conversation, force: Boolean = false) {
         viewModelScope.launch {
-            val conversationFull = conversationRepo.getConversationById(conversation.id) ?: return@launch
+            val conversationFull = readConversation(conversation.id) ?: return@launch
             chatService.generateTitle(conversation.id, conversationFull, force)
         }
     }

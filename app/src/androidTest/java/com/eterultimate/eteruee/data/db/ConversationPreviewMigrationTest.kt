@@ -29,6 +29,7 @@ class ConversationPreviewMigrationTest {
                 arrayOf(JsonInstant.encodeToString(branch)),
             )
             execSQL("INSERT INTO message_node (id, conversation_id, node_index, messages, select_index) VALUES ('n2', 'a', 1, '[', 0)")
+            execSQL("INSERT INTO message_node (id, conversation_id, node_index, messages, select_index) VALUES ('n3', 'a', 2, zeroblob(2200000), 0)")
             close()
         }
         helper.runMigrationsAndValidate(name, 22, true, Migration_21_22).use { db ->
@@ -40,7 +41,7 @@ class ConversationPreviewMigrationTest {
             }
             db.query("SELECT COUNT(*) FROM message_node").use {
                 assertTrue(it.moveToFirst())
-                assertEquals(2, it.getInt(0))
+                assertEquals(3, it.getInt(0))
             }
         }
     }

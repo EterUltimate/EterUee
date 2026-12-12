@@ -15,6 +15,7 @@ private const val TAG = "Migration_21_22"
 
 // 往前最多看几个节点找有文字的消息；再往前还找不到就留空，下次保存会话时会重新计算
 private const val LOOKBACK_NODES = 8
+private const val MAX_PREVIEW_NODE_BYTES = 1_048_576
 
 /**
  * 会话表新增 preview 列（最后一条消息摘要），并给已有会话补上。
@@ -56,18 +57,21 @@ val Migration_21_22 = object : Migration(21, 22) {
 
     private fun previewOf(db: SupportSQLiteDatabase, conversationId: String): String {
         // 最新的节点在前，每个节点取当前选中的那条消息
-        val messages = db.query(
-            "SELECT messages, select_index FROM message_node WHERE conversation_id = ? " +
+        return db.query(
+            "SELECT CASE WHEN length(CAST(messages AS BLOB)) <= $MAX_PREVIEW_NODE_BYTES THEN messages END, " +
+                "select_index FROM message_node WHERE conversation_id = ? " +
                 "ORDER BY node_index DESC LIMIT $LOOKBACK_NODES",
             arrayOf(conversationId),
         ).use { cursor ->
-            buildList {
+            val messages = sequence {
                 while (cursor.moveToNext()) {
-                    decodeMessages(cursor.getString(0))?.getOrNull(cursor.getInt(1))?.let(::add)
+                    if (cursor.isNull(0)) continue
+                    val selected = decodeMessages(cursor.getString(0))?.getOrNull(cursor.getInt(1))
+                    if (selected != null) yield(selected)
                 }
             }
+            conversationPreview(messages).replaceLoneSurrogates()
         }
-        return conversationPreview(messages.asSequence()).replaceLoneSurrogates()
     }
 
     override fun migrate(db: SQLiteConnection) {
@@ -103,18 +107,21 @@ val Migration_21_22 = object : Migration(21, 22) {
 
     private fun previewOf(db: SQLiteConnection, conversationId: String): String {
         // 最新的节点在前，每个节点取当前选中的那条消息
-        val messages = db.query(
-            "SELECT messages, select_index FROM message_node WHERE conversation_id = ? " +
+        return db.query(
+            "SELECT CASE WHEN length(CAST(messages AS BLOB)) <= $MAX_PREVIEW_NODE_BYTES THEN messages END, " +
+                "select_index FROM message_node WHERE conversation_id = ? " +
                 "ORDER BY node_index DESC LIMIT $LOOKBACK_NODES",
             arrayOf(conversationId),
         ) { cursor ->
-            buildList {
+            val messages = sequence {
                 while (cursor.step()) {
-                    decodeMessages(cursor.getText(0))?.getOrNull(cursor.getLong(1).toInt())?.let(::add)
+                    if (cursor.isNull(0)) continue
+                    val selected = decodeMessages(cursor.getText(0))?.getOrNull(cursor.getLong(1).toInt())
+                    if (selected != null) yield(selected)
                 }
             }
+            conversationPreview(messages).replaceLoneSurrogates()
         }
-        return conversationPreview(messages.asSequence()).replaceLoneSurrogates()
     }
 
     private fun decodeMessages(json: String): List<UIMessage>? =

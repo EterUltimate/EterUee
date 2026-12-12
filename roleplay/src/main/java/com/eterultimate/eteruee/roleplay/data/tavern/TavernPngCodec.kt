@@ -24,6 +24,7 @@ object TavernPngCodec {
             val start = offset
             val length = readUInt32(pngData, offset)
             val type = String(pngData, offset + 4, 4, Charsets.US_ASCII)
+            if (length < 0 || length > pngData.size - offset - 12) throw IllegalArgumentException("Invalid PNG chunk")
             val dataStart = offset + 8
             val dataEnd = dataStart + length
             val chunkEnd = dataEnd + 4
@@ -67,6 +68,7 @@ object TavernPngCodec {
             val start = offset
             val length = readUInt32(pngData, offset)
             val type = String(pngData, offset + 4, 4, Charsets.US_ASCII)
+            if (length < 0 || length > pngData.size - offset - 12) throw IllegalArgumentException("Invalid PNG chunk")
             val dataStart = offset + 8
             val dataEnd = dataStart + length
             val chunkEnd = dataEnd + 4
@@ -98,7 +100,7 @@ object TavernPngCodec {
         return output.toByteArray()
     }
 
-    private fun hasPngSignature(bytes: ByteArray): Boolean {
+    internal fun hasPngSignature(bytes: ByteArray): Boolean {
         return bytes.size >= pngSignature.size && pngSignature.indices.all { bytes[it] == pngSignature[it] }
     }
 
@@ -164,13 +166,13 @@ object TavernPngCodec {
 
     private fun inflateLatin1(data: ByteArray): String {
         return InflaterInputStream(data.inputStream()).use { inflater ->
-            String(inflater.readBytes(), Charsets.ISO_8859_1)
+            String(inflater.readLimited(16 * 1024 * 1024), Charsets.ISO_8859_1)
         }
     }
 
     private fun inflateUtf8(data: ByteArray): String {
         return InflaterInputStream(data.inputStream()).use { inflater ->
-            String(inflater.readBytes(), Charsets.UTF_8)
+            String(inflater.readLimited(16 * 1024 * 1024), Charsets.UTF_8)
         }
     }
 

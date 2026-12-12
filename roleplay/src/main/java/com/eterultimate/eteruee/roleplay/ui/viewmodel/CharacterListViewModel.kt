@@ -8,6 +8,15 @@ import androidx.paging.cachedIn
 import com.eterultimate.eteruee.roleplay.data.model.Character
 import com.eterultimate.eteruee.roleplay.domain.service.CharacterService
 import com.eterultimate.eteruee.roleplay.domain.service.CharacterSortOption
+import com.eterultimate.eteruee.roleplay.data.model.ChatMetadata
+import com.eterultimate.eteruee.roleplay.domain.service.ChatService
+import com.eterultimate.eteruee.roleplay.data.tavern.TavernExternalImport
+import com.eterultimate.eteruee.roleplay.data.tavern.TavernPngCodec
+import com.eterultimate.eteruee.roleplay.data.tavern.TavernAvatar
+import com.eterultimate.eteruee.roleplay.domain.service.WorldInfoService
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -18,6 +27,8 @@ import kotlinx.coroutines.launch
  * 角色列表页 ViewModel
  */
 class CharacterListViewModel(
+    private val worldInfoService: WorldInfoService,
+    private val chatService: ChatService,
     private val characterService: CharacterService
 ) : ViewModel() {
     
@@ -63,10 +74,34 @@ class CharacterListViewModel(
     /**
      * 获取所有角色(分页)
      */
-    fun loadCharacters(): Flow<PagingData<Character>> {
-        return characterService.getAllCharacters().cachedIn(viewModelScope)
+    private val characters = characterService.getAllCharacters().cachedIn(viewModelScope)
+
+    fun loadCharacters(): Flow<PagingData<Character>> = characters
+
+    private var opening = false
+
+    fun openChat(character: Character, onReady: (ChatMetadata) -> Unit) {
+        if (opening) return
+        opening = true
+        viewModelScope.launch {
+            try {
+                val existing = chatService.getChatsByCharacter(character.id).first()
+                    .filter { it.groupId == null && it.characterId == character.id }
+                    .maxByOrNull { it.updatedAt }
+                onReady(existing ?: chatService.createChat(
+                    characterId = character.id,
+                    title = character.getDisplayName()
+                ).getOrThrow())
+            } catch (error: kotlinx.coroutines.CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                _uiState.value = _uiState.value.copy(errorMessage = error.message)
+            } finally {
+                opening = false
+            }
+        }
     }
-    
+
     /**
      * 搜索角色
      */
@@ -129,6 +164,66 @@ class CharacterListViewModel(
     /**
      * 导入PNG角色卡
      */
+    private var pendingLink = ""
+    private val approvedOrigins = mutableSetOf<String>()
+
+    fun importLink(input: String) {
+        if (_uiState.value.isImporting) return
+        pendingLink = input
+        approvedOrigins.clear()
+        downloadLink()
+    }
+
+    fun allowOrigin(allowed: Boolean) {
+        val origin = _uiState.value.confirmOrigin ?: return
+        _uiState.value = _uiState.value.copy(confirmOrigin = null)
+        if (allowed) {
+            approvedOrigins.add(origin)
+            downloadLink()
+        } else {
+            pendingLink = ""
+            approvedOrigins.clear()
+        }
+    }
+
+    private fun downloadLink() {
+        val input = pendingLink
+        val origins = approvedOrigins.toSet()
+        _uiState.value = _uiState.value.copy(isImporting = true, errorMessage = null, successMessage = null)
+        viewModelScope.launch {
+            try {
+                val name = withContext(Dispatchers.IO) {
+                    val result = TavernExternalImport.download(input, origins)
+                    val bytes = result.bytes
+                    when {
+                        result.book != null ->
+                            worldInfoService.importWorldInfo(bytes.decodeToString(), result.book).getOrThrow().name
+                        result.cardJson != null -> {
+                            val png = TavernPngCodec.writeCharacterJson(TavernAvatar.asPng(bytes), result.cardJson)
+                            characterService.importPngCharacter(png).getOrThrow().name
+                        }
+                        bytes.firstOrNull() == 0x89.toByte() ->
+                            characterService.importPngCharacter(bytes).getOrThrow().name
+                        else -> characterService.importJsonCharacter(bytes.decodeToString()).getOrThrow().name
+                    }
+                }
+                _uiState.value = _uiState.value.copy(successMessage = "导入成功 · $name")
+            } catch (error: TavernExternalImport.ApprovalRequired) {
+                _uiState.value = _uiState.value.copy(confirmOrigin = error.origin)
+            } catch (error: kotlinx.coroutines.CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                _uiState.value = _uiState.value.copy(errorMessage = "导入失败 · ${error.message}")
+            } finally {
+                if (_uiState.value.confirmOrigin == null) {
+                    pendingLink = ""
+                    approvedOrigins.clear()
+                }
+                _uiState.value = _uiState.value.copy(isImporting = false)
+            }
+        }
+    }
+
     fun importPngCharacter(uri: Uri) {
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isImporting = true)
@@ -324,6 +419,7 @@ data class CharacterListUiState(
     val searchResults: List<Character> = emptyList(),
     val isSearching: Boolean = false,
     val isImporting: Boolean = false,
+    val confirmOrigin: String? = null,
     val errorMessage: String? = null,
     val successMessage: String? = null,
     // 过滤和排序状态

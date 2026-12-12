@@ -5,6 +5,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.JsonObject
 import com.eterultimate.eteruee.ai.provider.Model
 import com.eterultimate.eteruee.ai.provider.ProviderManager
+import com.eterultimate.eteruee.ai.provider.ProviderSetting
+import com.eterultimate.eteruee.roleplay.domain.service.CompletionProviderResolver
 import com.eterultimate.eteruee.ai.sdk.AISDK
 import com.eterultimate.eteruee.ai.sdk.DefaultAISDK
 import com.eterultimate.eteruee.ai.sdk.GenerateObjectRequest
@@ -22,19 +24,20 @@ import com.eterultimate.eteruee.data.datastore.findProvider
 class DynamicAISDK(
     private val providerManager: ProviderManager,
     private val settingsStore: SettingsStore
-) : AISDK {
+) : AISDK, CompletionProviderResolver {
+    override suspend fun completionProvider(model: Model): ProviderSetting.OpenAI {
+        val settings = settingsStore.settingsFlow.first { !it.init }
+        val provider = model.findProvider(settings.providers.filter { it.enabled })
+        require(provider is ProviderSetting.OpenAI && !provider.useChatGptAccount) {
+            "请先选择自建服务器的 OpenAI 兼容模型"
+        }
+        return provider
+    }
+
 
     private suspend fun resolveModel(requestModel: Model): Pair<AISDK, Model> {
-        val settings = settingsStore.settingsFlow.first()
-        val model = settings.providers
-            .asSequence()
-            .flatMap { it.models.asSequence() }
-            .firstOrNull {
-                it.id == requestModel.id ||
-                    (requestModel.modelId.isNotBlank() && it.modelId == requestModel.modelId) ||
-                    (requestModel.displayName.isNotBlank() && it.displayName == requestModel.displayName)
-            }
-            ?: requestModel
+        val settings = settingsStore.settingsFlow.first { !it.init }
+        val model = settings.providers.flatMap { it.models }.configuredModel(requestModel) ?: requestModel
         val providerSetting = model.findProvider(settings.providers)
             ?: throw IllegalStateException("Provider not found for model: ${requestModel.modelId}")
 

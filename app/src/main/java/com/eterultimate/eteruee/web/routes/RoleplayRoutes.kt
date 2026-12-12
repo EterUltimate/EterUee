@@ -4,20 +4,21 @@ import com.eterultimate.eteruee.ai.core.MessageRole
 import com.eterultimate.eteruee.ai.core.Tool
 import com.eterultimate.eteruee.ai.provider.Model
 import com.eterultimate.eteruee.ai.sdk.AISDK
-import com.eterultimate.eteruee.ai.sdk.StreamTextRequest
 import com.eterultimate.eteruee.ai.sdk.TextChunk
 import com.eterultimate.eteruee.ai.sdk.ToolExecutor
 import com.eterultimate.eteruee.ai.sdk.ToolResult
 import com.eterultimate.eteruee.ai.sdk.streamTextWithTools
-import com.eterultimate.eteruee.ai.ui.UIMessage
 import com.eterultimate.eteruee.ai.ui.UIMessagePart
 import com.eterultimate.eteruee.data.ai.tools.LocalTools
 import com.eterultimate.eteruee.data.datastore.SettingsStore
-import com.eterultimate.eteruee.data.datastore.findModelById
+import com.eterultimate.eteruee.data.datastore.Settings
+import com.eterultimate.eteruee.data.ai.configuredModel
 import com.eterultimate.eteruee.data.datastore.getCurrentAssistant
 import com.eterultimate.eteruee.roleplay.data.model.Character
 import com.eterultimate.eteruee.roleplay.data.model.ChatMessage
 import com.eterultimate.eteruee.roleplay.data.model.ChatMetadata
+import com.eterultimate.eteruee.roleplay.data.model.CompletionMode
+import com.eterultimate.eteruee.roleplay.domain.service.TextCompletion
 import com.eterultimate.eteruee.roleplay.data.model.Group
 import com.eterultimate.eteruee.roleplay.data.model.GroupMember
 import com.eterultimate.eteruee.roleplay.data.model.MessageNode
@@ -32,6 +33,9 @@ import com.eterultimate.eteruee.roleplay.data.tavern.TavernWorldInfoCodec
 import com.eterultimate.eteruee.roleplay.domain.service.BookmarkService
 import com.eterultimate.eteruee.roleplay.domain.service.CharacterService
 import com.eterultimate.eteruee.roleplay.domain.service.ChatService
+import com.eterultimate.eteruee.roleplay.domain.service.RoleplayComposer
+import com.eterultimate.eteruee.roleplay.domain.service.RoleplayRequest
+import com.eterultimate.eteruee.roleplay.domain.service.TokenServiceImpl
 import com.eterultimate.eteruee.roleplay.domain.service.GroupService
 import com.eterultimate.eteruee.roleplay.domain.service.PresetService
 import com.eterultimate.eteruee.roleplay.domain.service.WorldInfoService
@@ -81,6 +85,40 @@ fun Route.roleplayRoutes(
     worldInfoService: WorldInfoService,
     localTools: LocalTools,
 ) {
+    val composer = RoleplayComposer(characterService, presetService, worldInfoService, TokenServiceImpl())
+
+    suspend fun assemble(chat: ChatMetadata, request: GenerateRoleplayRequest): RoleplayRequest {
+        val settings = settingsStore.settingsFlow.first { !it.init }
+        if (request.temperature !in 0f..2f || request.maxTokens !in 1..131072) {
+            throw BadRequestException("Invalid temperature or output token limit")
+        }
+        val model = resolveRoleplayModel(settings, request, chat.generation.modelId)
+        val mode = request.completionMode ?: chat.generation.completionMode
+        val history = chatService.loadLatestMessages(chat.chatId, limit = 500)
+        val draft = request.userMessage?.trim()?.takeIf(String::isNotEmpty)?.let {
+            ChatMessage(role = MessageRole.USER, content = it)
+        }
+        return composer.compose(
+            chat = chat,
+            history = history + listOfNotNull(draft),
+            model = model,
+            settings = chat.generation.copy(
+                completionMode = mode,
+                reasoningLevel = request.reasoningLevel ?: chat.generation.reasoningLevel,
+                temperature = request.temperature,
+                maxTokens = request.maxTokens,
+                presetId = when {
+                    request.presetId == null -> chat.generation.presetId
+                    request.presetId.isBlank() -> null
+                    else -> request.presetId.toUuid("preset id")
+                },
+                worldIds = request.worldInfoIds?.map { it.toUuid("world info id") }?.toSet() ?: chat.generation.worldIds
+            ),
+            systemPrompt = request.systemPrompt,
+            tools = if (mode == CompletionMode.CHAT) localTools.getTools(settings.getCurrentAssistant().localTools) else emptyList()
+        )
+    }
+
     route("/roleplay") {
         get("/summary") {
             val characters = characterService.getAllCharactersList().first()
@@ -326,34 +364,37 @@ fun Route.roleplayRoutes(
                 chatService.clearAllMessages(call.parameters["id"].toUuid("chat id")).getOrThrow()
                 call.respond(mapOf("status" to "cleared"))
             }
+            post("/{id}/preview") {
+                val chat = findChat(chatService, call.parameters["id"].toUuid("chat id"))
+                val preview = assemble(chat, call.receive<GenerateRoleplayRequest>())
+                call.respond(
+                    RoleplayPreviewResponse(preview.payload(), preview.sources, preview.toolSources)
+                )
+            }
             post("/{id}/generate") {
                 val chatId = call.parameters["id"].toUuid("chat id")
                 val chat = findChat(chatService, chatId)
                 val request = call.receive<GenerateRoleplayRequest>()
+                val assembled = assemble(chat, request)
+                val streamRequest = assembled.request
                 request.userMessage?.trim()?.takeIf { it.isNotEmpty() }?.let { message ->
                     chatService.appendUserMessage(chatId, message).getOrThrow()
                 }
                 call.respondBytesWriter(contentType = ContentType.Text.EventStream) {
                     runCatching {
-                        val settings = settingsStore.settingsFlow.first()
-                        val character = characterService.getCharacterById(chat.characterId)
-                        val model = resolveRoleplayModel(settingsStore, request.modelId)
-                        val tools = localTools.getTools(settings.getCurrentAssistant().localTools)
-                        val messages = buildRoleplayUiMessages(
-                            chatService = chatService,
-                            chat = chat,
-                            character = character,
-                            systemPrompt = request.systemPrompt,
-                        )
-                        val streamRequest = StreamTextRequest(
-                            model = model,
-                            messages = messages,
-                            temperature = request.temperature,
-                            maxTokens = request.maxTokens,
-                            tools = tools,
-                        )
+                        if (request.includePreview) {
+                            val event = RoleplayGenerationEvent(
+                                type = "request",
+                                preview = RoleplayPreviewResponse(assembled.payload(), assembled.sources, assembled.toolSources)
+                            )
+                            writeStringUtf8("data: ${JsonInstant.encodeToString(event)}\n\n")
+                            flush()
+                        }
+                        val tools = streamRequest.tools
                         val fullText = StringBuilder()
-                        val stream = if (tools.isEmpty()) {
+                        val stream = if (assembled.completionMode != CompletionMode.CHAT) {
+                            TextCompletion.stream(aiSDK, assembled)
+                        } else if (tools.isEmpty()) {
                             aiSDK.streamText(streamRequest)
                         } else {
                             aiSDK.streamTextWithTools(streamRequest, RoleplayLocalToolExecutor(tools))
@@ -368,6 +409,7 @@ fun Route.roleplayRoutes(
                                 }
 
                                 is TextChunk.Finish -> {
+                                    check(fullText.isNotBlank()) { "The model returned no text" }
                                     val message = chatService.appendAssistantMessage(chatId, fullText.toString()).getOrThrow()
                                     val payload = RoleplayGenerationEvent("complete", null, message, null)
                                     writeStringUtf8("data: ${JsonInstant.encodeToString(payload)}\n\n")
@@ -553,6 +595,7 @@ fun Route.roleplayRoutes(
         }
 
         route("/world-infos") {
+            post("/list") { call.respond(worldInfoService.inventory()) }
             get {
                 call.respond(worldInfoService.getAllWorldInfos().first())
             }
@@ -761,6 +804,18 @@ data class GenerateRoleplayRequest(
     val temperature: Float = 0.7f,
     val maxTokens: Int = 2048,
     val userMessage: String? = null,
+    val presetId: String? = null,
+    val worldInfoIds: List<String>? = null,
+    val includePreview: Boolean = false,
+    val completionMode: CompletionMode? = null,
+    val reasoningLevel: com.eterultimate.eteruee.ai.core.ReasoningLevel? = null,
+)
+
+@Serializable
+data class RoleplayPreviewResponse(
+    val payload: JsonElement,
+    val sources: List<String>,
+    val toolSources: Map<String, String>
 )
 
 @Serializable
@@ -781,6 +836,7 @@ data class RoleplayGenerationEvent(
     val message: ChatMessage? = null,
     val error: String? = null,
     val toolCall: RoleplayToolCallEvent? = null,
+    val preview: RoleplayPreviewResponse? = null,
 )
 
 @Serializable
@@ -1039,31 +1095,30 @@ private fun escapeHtml(text: String): String {
         .replace("'", "&#39;")
 }
 
-private suspend fun resolveRoleplayModel(
-    settingsStore: SettingsStore,
-    requestedModelId: String,
+private fun resolveRoleplayModel(
+    settings: Settings,
+    request: GenerateRoleplayRequest,
+    chatModel: Uuid?,
 ): Model {
-    val settings = settingsStore.settingsFlow.first()
-    val trimmed = requestedModelId.trim()
-    val requestedUuid = runCatching { Uuid.parse(trimmed) }.getOrNull()
-    if (requestedUuid != null) {
-        settings.findModelById(requestedUuid)?.let { return it }
-    }
-
-    settings.providers
-        .asSequence()
+    val provider = request.providerId.trim()
+    val candidates = settings.providers.asSequence()
+        .filter { it.enabled && (provider.isBlank() || it.id.toString() == provider || it.name == provider) }
         .flatMap { it.models.asSequence() }
-        .firstOrNull { model ->
-            model.modelId == trimmed || model.displayName == trimmed
-        }
-        ?.let { return it }
-
-    val fallbackId = settings.assistants
-        .firstOrNull { it.id == settings.assistantId }
-        ?.chatModelId
-        ?: settings.chatModelId
-    return settings.findModelById(fallbackId)
-        ?: throw BadRequestException("Model not found")
+        .filter { it.type == com.eterultimate.eteruee.ai.provider.ModelType.CHAT }
+        .toList()
+    val requested = request.modelId.trim()
+    if (requested.isEmpty()) {
+        val fallback = chatModel ?: settings.getCurrentAssistant().chatModelId ?: settings.chatModelId
+        return candidates.firstOrNull { it.id == fallback } ?: throw BadRequestException("Default model not found")
+    }
+    val id = Uuid.parseOrNull(requested)
+    if (id != null) candidates.firstOrNull { it.id == id }?.let { return it }
+    return try {
+        candidates.configuredModel(Model(modelId = requested, displayName = requested))
+            ?: throw BadRequestException("Model not found")
+    } catch (e: IllegalArgumentException) {
+        throw BadRequestException(e.message ?: "Ambiguous model")
+    }
 }
 
 private class RoleplayLocalToolExecutor(
@@ -1093,47 +1148,5 @@ private class RoleplayLocalToolExecutor(
         }.getOrElse { error ->
             ToolResult(toolCallId, "Error: ${error.message ?: error.javaClass.simpleName}", isError = true)
         }
-    }
-}
-
-private suspend fun buildRoleplayUiMessages(
-    chatService: ChatService,
-    chat: ChatMetadata,
-    character: Character?,
-    systemPrompt: String,
-): List<UIMessage> {
-    val prompt = listOf(
-        systemPrompt.trim(),
-        character?.systemPrompt?.trim().orEmpty(),
-        character?.description?.takeIf { it.isNotBlank() }?.let { "Description:\n$it" }.orEmpty(),
-        character?.personality?.takeIf { it.isNotBlank() }?.let { "Personality:\n$it" }.orEmpty(),
-        character?.scenario?.takeIf { it.isNotBlank() }?.let { "Scenario:\n$it" }.orEmpty(),
-        character?.postHistoryInstructions?.trim().orEmpty(),
-    ).filter { it.isNotBlank() }.joinToString("\n\n")
-
-    val history = chatService
-        .loadMessages(chat.chatId, offset = 0, limit = 500)
-        .mapNotNull { it.getCurrentMessage() }
-        .map { message ->
-            UIMessage(
-                id = message.id,
-                role = message.role,
-                parts = listOf(UIMessagePart.Text(message.content)),
-            )
-        }
-
-    val firstGreeting = character?.firstMessage
-        ?.trim()
-        ?.takeIf { it.isNotEmpty() && history.none { message -> message.role == MessageRole.ASSISTANT } }
-        ?.let { UIMessage.assistant(it) }
-
-    return buildList {
-        if (prompt.isNotBlank()) {
-            add(UIMessage.system(prompt))
-        }
-        if (firstGreeting != null) {
-            add(firstGreeting)
-        }
-        addAll(history)
     }
 }

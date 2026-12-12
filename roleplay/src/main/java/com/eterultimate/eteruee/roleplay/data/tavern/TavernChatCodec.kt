@@ -50,8 +50,8 @@ object TavernChatCodec {
                 ?.mapValues { it.value.jsonPrimitiveOrNull()?.contentOrNull.orEmpty() }
                 ?: emptyMap(),
             tavernMetadata = metadataJson,
+            tavernHeader = header?.let { JsonObject(it + ("chat_metadata" to JsonNull)) },
             extensions = metadataJson?.jsonObjectOrNull()?.get("extensions")?.jsonObjectOrNull()
-                ?.filterValues { it !is JsonNull }
                 ?: emptyMap()
         )
 
@@ -60,7 +60,7 @@ object TavernChatCodec {
 
     fun encodeJsonl(metadata: ChatMetadata, messages: List<ChatMessage>): String {
         val header = JsonObject(
-            linkedMapOf(
+            metadata.tavernHeader.orEmpty() + linkedMapOf(
                 "user_name" to JsonPrimitive(metadata.userName.ifBlank { "User" }),
                 "character_name" to JsonPrimitive(metadata.characterName),
                 "create_date" to JsonPrimitive(metadata.createDate.ifBlank { metadata.createdAt.toString() }),
@@ -122,7 +122,11 @@ object TavernChatCodec {
     private fun buildChatMetadata(metadata: ChatMetadata): JsonElement {
         val original = metadata.tavernMetadata?.jsonObjectOrNull()?.toMutableMap() ?: mutableMapOf()
         if (metadata.variables.isNotEmpty()) {
-            original["variables"] = JsonObject(metadata.variables.mapValues { JsonPrimitive(it.value) })
+            val previous = original["variables"] as? JsonObject
+            original["variables"] = JsonObject(metadata.variables.mapValues { (key, value) ->
+                val source = previous?.get(key)
+                source?.takeIf { (it as? JsonPrimitive)?.contentOrNull.orEmpty() == value } ?: JsonPrimitive(value)
+            })
         }
         if (metadata.extensions.isNotEmpty()) {
             original["extensions"] = JsonObject(metadata.extensions)

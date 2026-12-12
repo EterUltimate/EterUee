@@ -6,6 +6,7 @@ import com.eterultimate.eteruee.roleplay.data.model.*
 import com.eterultimate.eteruee.roleplay.data.serialization.CompactRoleplayJson
 import com.eterultimate.eteruee.roleplay.data.serialization.RoleplayJson
 import com.eterultimate.eteruee.roleplay.data.tavern.TavernChatCodec
+import com.eterultimate.eteruee.roleplay.data.tavern.TavernAvatar
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
@@ -16,6 +17,7 @@ import java.io.FileOutputStream
 import java.io.File
 import java.io.FileReader
 import java.io.FileWriter
+import java.io.RandomAccessFile
 
 /**
  * RolePlay 模块文件存储管理器
@@ -63,10 +65,12 @@ class RolePlayFileStorage(private val context: Context) {
     // 对齐 TauriTavern f142daeaf：临时文件写入 + fsync + rename 原子替换，
     // 避免崩溃/断电在原文件上留下半截 JSON/JSONL（rename 失败时原文件保持完整）。
     private fun atomicWriteText(file: File, content: String) {
-        val tmp = File(file.parentFile, file.name + ".tmp")
+        val bytes = content.toByteArray(Charsets.UTF_8)
+        if (file.isFile && file.length() == bytes.size.toLong() && file.readBytes().contentEquals(bytes)) return
+        val tmp = File.createTempFile(file.name, ".tmp", file.parentFile)
         try {
             FileOutputStream(tmp).use { out ->
-                out.write(content.toByteArray(Charsets.UTF_8))
+                out.write(bytes)
                 out.flush()
                 out.fd.sync()
             }
@@ -77,7 +81,7 @@ class RolePlayFileStorage(private val context: Context) {
     }
     // JSONL 流式原子写：逐行写入临时文件，避免大会话整体物化内存，同样 fsync + rename 原子替换。
     private fun atomicWriteJsonl(file: File, messages: List<ChatMessage>) {
-        val tmp = File(file.parentFile, file.name + ".tmp")
+        val tmp = File.createTempFile(file.name, ".tmp", file.parentFile)
         try {
             FileOutputStream(tmp).use { out ->
                 messages.forEach { message ->
@@ -140,6 +144,7 @@ class RolePlayFileStorage(private val context: Context) {
                 }
             }
             
+            TavernAvatar.saveThumbnail(avatarFile)
             avatarFile.absolutePath
         } catch (e: Exception) {
             e.printStackTrace()
@@ -153,6 +158,7 @@ class RolePlayFileStorage(private val context: Context) {
                 val dir = getCharacterDir(characterId)
                 val avatarFile = dir.resolve("avatar.png")
                 avatarFile.writeBytes(bytes)
+                TavernAvatar.saveThumbnail(avatarFile)
                 avatarFile.absolutePath
             } catch (e: Exception) {
                 e.printStackTrace()
@@ -267,6 +273,38 @@ class RolePlayFileStorage(private val context: Context) {
         }
     }
     
+    // Locate the requested tail in byte blocks. Newline is a single byte even in UTF-8.
+    suspend fun loadLatestMessages(file: File, limit: Int): List<ChatMessage> = withContext(Dispatchers.IO) {
+        if (!file.exists() || limit < 1) return@withContext emptyList()
+        RandomAccessFile(file, "r").use { input ->
+            val block = ByteArray(8192)
+            var pos = input.length()
+            var end = pos
+            val result = mutableListOf<ChatMessage>()
+            fun decode(start: Long) {
+                if (start >= end) return
+                val bytes = ByteArray(Math.toIntExact(end - start))
+                input.seek(start)
+                input.readFully(bytes)
+                decodeJsonlMessageLine(bytes.toString(Charsets.UTF_8))?.let { result.add(it) }
+            }
+            while (pos > 0 && result.size < limit) {
+                val size = minOf(block.size.toLong(), pos).toInt()
+                pos -= size
+                input.seek(pos)
+                input.readFully(block, 0, size)
+                for (i in size - 1 downTo 0) {
+                    if (block[i] != 10.toByte()) continue
+                    decode(pos + i + 1L)
+                    end = pos + i
+                    if (result.size == limit) break
+                }
+            }
+            if (result.size < limit) decode(0)
+            result.asReversed()
+        }
+    }
+
     /**
      * 加载所有消息从JSONL文件
      */

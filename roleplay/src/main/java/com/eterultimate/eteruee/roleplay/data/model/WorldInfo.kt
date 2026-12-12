@@ -3,8 +3,17 @@ package com.eterultimate.eteruee.roleplay.data.model
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Contextual
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.SerialName
 import java.time.Instant
 import kotlin.uuid.Uuid
+
+@Serializable
+data class WorldInfoSummary(
+    @SerialName("file_id") val fileId: String,
+    val name: String,
+    val extensions: JsonObject
+)
 
 /**
  * 世界书(World Info)模型
@@ -37,6 +46,7 @@ data class WorldInfoEntry(
     val content: String = "",  // 注入的内容
     val constant: Boolean = false,  // 是否始终注入
     val selective: Boolean = false,
+    val selectiveLogic: Int = 0,  // Tavern secondary keys: AND_ANY, NOT_ALL, NOT_ANY, AND_ALL
     val order: Int = 0,  // 注入顺序
     val position: InsertionPosition = InsertionPosition.AFTER_SYSTEM_PROMPT,
     val tavernPosition: Int = 1,
@@ -76,11 +86,7 @@ data class WorldInfoEntry(
      * 获取所有关键词(包含主关键词)
      */
     fun getAllKeys(): List<String> {
-        return if (key.isNotBlank()) {
-            listOf(key) + keys
-        } else {
-            keys
-        }
+        return if (key.isNotBlank() && key !in keys) listOf(key) + keys else keys
     }
 }
 

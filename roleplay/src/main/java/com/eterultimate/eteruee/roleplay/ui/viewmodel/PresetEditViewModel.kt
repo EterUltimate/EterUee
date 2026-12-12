@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.eterultimate.eteruee.roleplay.data.model.Preset
 import com.eterultimate.eteruee.roleplay.data.model.PresetType
 import com.eterultimate.eteruee.roleplay.domain.service.PresetService
+import kotlinx.serialization.json.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -75,6 +76,29 @@ class PresetEditViewModel(
         updateParameter(key, value)
     }
 
+    fun updatePrompts(entries: JsonArray) {
+        updatePreset {
+            val before = (parameters["prompts"] as? JsonArray).orEmpty()
+            fun JsonElement.id() = (jsonObject["identifier"] as? JsonPrimitive)?.content
+            val oldIds = before.mapNotNull { it.id() }.toSet()
+            val nextIds = entries.mapNotNull { it.id() }.toSet()
+            val updated = parameters.toMutableMap()
+            updated["prompts"] = entries
+            val orders = parameters["prompt_order"] as? JsonArray
+            if (orders != null) {
+                updated["prompt_order"] = JsonArray(orders.map { entry ->
+                    val order = entry.jsonObject["order"] as? JsonArray ?: return@map entry
+                    val keep = order.filterNot { it.id() in oldIds - nextIds }
+                    val add = (nextIds - oldIds).map { id ->
+                        buildJsonObject { put("identifier", id); put("enabled", true) }
+                    }
+                    JsonObject(entry.jsonObject + ("order" to JsonArray(keep + add)))
+                })
+            }
+            copy(parameters = updated)
+        }
+    }
+
     fun savePreset() {
         val preset = _uiState.value.preset
         if (preset.name.isBlank()) {
@@ -120,7 +144,7 @@ class PresetEditViewModel(
     }
 
     private fun Preset.withDefaultParameters(): Preset {
-        return copy(parameters = defaultParameters() + parameters)
+        return copy(parameters = parameters + defaultParameters().filterKeys { it !in parameters })
     }
 
     private fun Float.roundTo(decimals: Int): Float {

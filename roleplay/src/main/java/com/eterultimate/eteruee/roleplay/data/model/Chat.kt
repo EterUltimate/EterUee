@@ -30,12 +30,35 @@ data class ChatMetadata(
     // 扩展字段
     val variables: Map<String, String> = emptyMap(),
     val tavernMetadata: JsonElement? = null,
+    val tavernHeader: kotlinx.serialization.json.JsonObject? = null,
+    val generation: GenerationSettings = GenerationSettings(),
     val extensions: Map<String, JsonElement> = emptyMap()
 ) {
     fun getDisplayName(): String {
         return title.ifBlank { "Untitled Chat" }
     }
 }
+
+@Serializable
+enum class CompletionMode(val label: String) {
+    CHAT("聊天补全"), GENERIC("文本补全 · OpenAI / vLLM / Ooba / KoboldCpp"),
+    LLAMA_CPP("llama.cpp"), OLLAMA("Ollama"), TABBY("TabbyAPI"),
+    APHRODITE("Aphrodite"), HUGGINGFACE("Hugging Face TGI")
+}
+
+@Serializable
+data class GenerationSettings(
+    val modelId: Uuid? = null,
+    val presetId: Uuid? = null,
+    val worldIds: Set<Uuid> = emptySet(),
+    val temperature: Float = 0.7f,
+    val maxTokens: Int = 2048,
+    val topP: Float = 0.95f,
+    val contextTokens: Int? = null,
+    val completionMode: CompletionMode = CompletionMode.CHAT,
+    val reasoningLevel: com.eterultimate.eteruee.ai.core.ReasoningLevel = com.eterultimate.eteruee.ai.core.ReasoningLevel.OFF,
+    val notifications: Boolean = false
+)
 
 /**
  * 聊天消息

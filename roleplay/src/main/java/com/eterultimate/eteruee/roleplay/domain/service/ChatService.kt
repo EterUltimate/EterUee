@@ -52,6 +52,8 @@ interface ChatService {
      */
     suspend fun updateChatTitle(chatId: kotlin.uuid.Uuid, title: String): Result<Unit>
     
+    suspend fun saveGenerationSettings(chatId: kotlin.uuid.Uuid, settings: GenerationSettings)
+
     /**
      * 切换置顶状态
      */
@@ -64,6 +66,9 @@ interface ChatService {
      */
     suspend fun loadMessages(chatId: kotlin.uuid.Uuid, offset: Int = 0, limit: Int = 50): List<MessageNode>
     
+    /** Latest messages on the active branch, in chronological order. */
+    suspend fun loadLatestMessages(chatId: kotlin.uuid.Uuid, limit: Int = 50): List<ChatMessage>
+
     /**
      * 追加用户消息
      */

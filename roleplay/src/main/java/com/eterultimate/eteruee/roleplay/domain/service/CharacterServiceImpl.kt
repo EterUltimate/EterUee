@@ -2,6 +2,7 @@ package com.eterultimate.eteruee.roleplay.domain.service
 
 import android.content.Context
 import android.net.Uri
+import com.eterultimate.eteruee.roleplay.data.tavern.readLimited
 import androidx.paging.Pager
 import androidx.paging.PagingConfig
 import androidx.paging.PagingData
@@ -38,7 +39,7 @@ class CharacterServiceImpl(
             config = PagingConfig(pageSize = 20, enablePlaceholders = false),
             pagingSourceFactory = { characterDao.getAllCharacters() }
         ).flow.map { pagingData ->
-            pagingData.map { entity -> CharacterEntity.toModel(entity) }
+            pagingData.map { it.toCharacter() }
         }
     }
     
@@ -65,10 +66,9 @@ class CharacterServiceImpl(
                 fileStorage.saveCharacterJson(character, avatarPath)
                 
                 // 保存到数据库
-                val entity = CharacterEntity.fromModel(character)
-                characterDao.insertCharacter(entity)
-                
-                Result.success(character)
+                val saved = character.copy(avatarUrl = avatarPath ?: character.avatarUrl)
+                characterDao.insertCharacter(CharacterEntity.fromModel(saved))
+                Result.success(saved)
             } catch (e: Exception) {
                 e.printStackTrace()
                 Result.failure(e)
@@ -184,11 +184,9 @@ class CharacterServiceImpl(
     
     override suspend fun getAllTags(): List<String> {
         return withContext(Dispatchers.IO) {
-            val allCharacters = characterDao.getAllCharactersFlow()
-            // 由于是Flow，我们需要阻塞获取
-            // 这里简化处理，返回空列表
-            // TODO: 实现真正的标签提取逻辑
-            emptyList()
+            characterDao.getTagLists().filterNotNull().flatMap {
+                com.eterultimate.eteruee.roleplay.data.serialization.RoleplayJson.decodeFromString<List<String>>(it)
+            }.distinct().sorted()
         }
     }
     
@@ -206,7 +204,7 @@ class CharacterServiceImpl(
             try {
                 val inputStream = context.contentResolver.openInputStream(uri)
                     ?: return@withContext Result.failure(Exception("Cannot open file"))
-                val pngData = inputStream.readBytes()
+                val pngData = inputStream.use { it.readLimited(32 * 1024 * 1024) }
                 importPngCharacterData(pngData)
             } catch (e: Exception) {
                 e.printStackTrace()
@@ -234,7 +232,7 @@ class CharacterServiceImpl(
         return withContext(Dispatchers.IO) {
             try {
                 val pngWithMetadata = buildPngCharacterBytes(characterId, format).getOrThrow()
-                context.contentResolver.openOutputStream(outputUri)?.use { output ->
+                requireNotNull(context.contentResolver.openOutputStream(outputUri)) { "Cannot open output file" }.use { output ->
                     output.write(pngWithMetadata)
                 }
                 
@@ -261,7 +259,7 @@ class CharacterServiceImpl(
         return withContext(Dispatchers.IO) {
             try {
                 val jsonString = context.contentResolver.openInputStream(uri)?.use { input ->
-                    input.bufferedReader().readText()
+                    input.readLimited(32 * 1024 * 1024).decodeToString()
                 } ?: return@withContext Result.failure(Exception("Cannot read file"))
                 importJsonCharacterData(jsonString)
             } catch (e: Exception) {
@@ -290,7 +288,7 @@ class CharacterServiceImpl(
         return withContext(Dispatchers.IO) {
             try {
                 val jsonString = exportJsonCharacterString(characterId, format).getOrThrow()
-                context.contentResolver.openOutputStream(outputUri)?.use { output ->
+                requireNotNull(context.contentResolver.openOutputStream(outputUri)) { "Cannot open output file" }.use { output ->
                     output.write(jsonString.toByteArray(Charsets.UTF_8))
                 }
                 
@@ -321,7 +319,7 @@ class CharacterServiceImpl(
     private suspend fun importPngCharacterData(pngData: ByteArray): Result<Character> {
         val jsonData = TavernPngCodec.readCharacterJson(pngData)
             ?: return Result.failure(Exception("No character data found in PNG"))
-        val character = TavernCharacterCodec.decode(jsonData)
+        val character = TavernCharacterCodec.decode(jsonData).copy(id = Uuid.random(), avatarUrl = null)
         val avatarPath = fileStorage.saveCharacterAvatarBytes(character.id, pngData)
         val stored = character.copy(avatarUrl = avatarPath ?: character.avatarUrl)
         fileStorage.saveCharacterJson(stored, stored.avatarUrl)
@@ -331,7 +329,7 @@ class CharacterServiceImpl(
     }
 
     private suspend fun importJsonCharacterData(jsonString: String): Result<Character> {
-        val character = TavernCharacterCodec.decode(jsonString)
+        val character = TavernCharacterCodec.decode(jsonString).copy(id = Uuid.random())
         val stored = character.copy(avatarUrl = null)
         fileStorage.saveCharacterJson(stored, stored.avatarUrl)
         characterDao.insertCharacter(CharacterEntity.fromModel(stored))
@@ -361,7 +359,9 @@ class CharacterServiceImpl(
             ?: return Result.failure(Exception("Character not found"))
         val avatarPath = character.avatarUrl
         val pngBytes = if (avatarPath != null && java.io.File(avatarPath).exists()) {
-            java.io.File(avatarPath).readBytes()
+            val bytes = java.io.File(avatarPath).inputStream().use { it.readLimited(32 * 1024 * 1024) }
+            if (TavernPngCodec.hasPngSignature(bytes)) bytes
+            else com.eterultimate.eteruee.roleplay.data.tavern.TavernAvatar.asPng(bytes)
         } else {
             return Result.failure(Exception("Character avatar PNG is required for PNG export"))
         }

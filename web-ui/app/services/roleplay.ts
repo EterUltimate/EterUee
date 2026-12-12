@@ -13,6 +13,7 @@ import type {
   RoleplayMessagesResponse,
   RoleplayMessageNode,
   RoleplayPreset,
+  RoleplayPreview,
   RoleplaySummary,
   RoleplayWorldInfo,
   RoleplayWorldInfoEntry,
@@ -49,6 +50,7 @@ async function streamRoleplayGeneration(
   callbacks: {
     onEvent: (event: RoleplayGenerationEvent) => void;
     onError?: (error: Error) => void;
+    signal?: AbortSignal;
   },
 ): Promise<void> {
   try {
@@ -59,6 +61,7 @@ async function streamRoleplayGeneration(
         "Content-Type": "application/json",
       },
       body: JSON.stringify(data),
+      signal: callbacks.signal,
     });
 
     if (!response.ok) {
@@ -72,6 +75,7 @@ async function streamRoleplayGeneration(
     const decoder = new TextDecoder();
     let buffer = "";
     let eventData = "";
+    let finished = false;
 
     while (true) {
       const { done, value } = await reader.read();
@@ -85,12 +89,17 @@ async function streamRoleplayGeneration(
         if (line.startsWith("data:")) {
           eventData += (eventData ? "\n" : "") + line.slice(5).trim();
         } else if (line === "" && eventData) {
-          callbacks.onEvent(JSON.parse(eventData) as RoleplayGenerationEvent);
+          const event = JSON.parse(eventData) as RoleplayGenerationEvent;
+          callbacks.onEvent(event);
+          if (event.type === "complete" || event.type === "error") finished = true;
           eventData = "";
         }
       }
     }
+    // A disconnected stream can end with an incomplete SSE record. Never dispatch the fragment.
+    if (!finished) throw new Error("The generation stream closed unexpectedly.");
   } catch (error) {
+    if (callbacks.signal?.aborted) return;
     callbacks.onError?.(error instanceof Error ? error : new Error(String(error)));
   }
 }
@@ -172,6 +181,8 @@ export const roleplayApi = {
     exportJsonl: (id: string) => downloadRoleplayFile(`roleplay/chats/${id}/export.jsonl`),
     exportTxt: (id: string) => downloadRoleplayFile(`roleplay/chats/${id}/export.txt`),
     exportHtml: (id: string) => downloadRoleplayFile(`roleplay/chats/${id}/export.html`),
+    preview: (id: string, data: GenerateRoleplayRequest) =>
+      api.post<RoleplayPreview>(`roleplay/chats/${id}/preview`, data),
     generate: streamRoleplayGeneration,
     generateUrl: (id: string) => `/api/roleplay/chats/${id}/generate`,
   },

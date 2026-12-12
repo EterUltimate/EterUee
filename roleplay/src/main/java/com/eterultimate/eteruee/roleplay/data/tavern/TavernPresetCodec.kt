@@ -4,7 +4,6 @@ import com.eterultimate.eteruee.roleplay.data.model.Preset
 import com.eterultimate.eteruee.roleplay.data.model.PresetType
 import com.eterultimate.eteruee.roleplay.data.serialization.RoleplayJson
 import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
@@ -30,7 +29,7 @@ object TavernPresetCodec {
             name = name,
             description = description,
             type = type,
-            parameters = parameterRoot.filterValues { it !is JsonNull },
+            parameters = parameterRoot,
             createdAt = Instant.now(),
             updatedAt = Instant.now()
         )
@@ -40,9 +39,9 @@ object TavernPresetCodec {
         val root = preset.parameters
             .mapValues { (_, value) -> value.toJsonElement() }
             .toMutableMap()
-        root.putIfAbsent("name", JsonPrimitive(preset.name))
+        root["name"] = JsonPrimitive(preset.name)
         if (preset.description.isNotBlank()) {
-            root.putIfAbsent("description", JsonPrimitive(preset.description))
+            root["description"] = JsonPrimitive(preset.description)
         }
         root.putIfAbsent("type", JsonPrimitive(preset.type.name))
         return RoleplayJson.encodeToString(JsonElement.serializer(), JsonObject(root))

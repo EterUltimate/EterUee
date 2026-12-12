@@ -73,6 +73,28 @@ class ChatServiceImplTest {
         }
     }
 
+    @Test
+    fun latestMessagesReadOnlyTheTailAcrossUtf8AndBlockBoundaries() = runTest {
+        val filesDir = Files.createTempDirectory("roleplay-history").toFile()
+        try {
+            val context = mockk<Context>()
+            every { context.filesDir } returns filesDir
+            val service = ChatServiceImpl(context, InMemoryChatDao(), RolePlayFileStorage(context), failingAfterDeltaSdk())
+            val large = "测试".repeat(5000)
+            val messages = (0..51).map { i ->
+                com.eterultimate.eteruee.roleplay.data.model.ChatMessage(
+                    role = MessageRole.USER, content = if (i == 50) large else i.toString()
+                )
+            }
+            val chat = service.importChat(Uuid.random(), messages = messages).getOrThrow()
+            assertEquals(listOf(large, "51"), service.loadLatestMessages(chat.chatId, 2).map { it.content })
+            assertEquals(messages, service.loadLatestMessages(chat.chatId, 100))
+            assertEquals("0", service.loadMessages(chat.chatId, 0, 1).single().getCurrentMessage()?.content)
+        } finally {
+            filesDir.deleteRecursively()
+        }
+    }
+
     private fun failingAfterDeltaSdk(): AISDK = object : AISDK {
         override suspend fun generateText(request: GenerateTextRequest): GenerateTextResult {
             error("Not used")

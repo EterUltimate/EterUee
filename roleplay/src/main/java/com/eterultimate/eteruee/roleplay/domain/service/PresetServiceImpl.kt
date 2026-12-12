@@ -2,6 +2,7 @@ package com.eterultimate.eteruee.roleplay.domain.service
 
 import android.content.Context
 import android.net.Uri
+import com.eterultimate.eteruee.roleplay.data.tavern.readLimited
 import com.eterultimate.eteruee.roleplay.data.local.dao.PresetDAO
 import com.eterultimate.eteruee.roleplay.data.local.entity.PresetEntity
 import com.eterultimate.eteruee.roleplay.data.model.Preset
@@ -107,7 +108,7 @@ class PresetServiceImpl(
         return withContext(Dispatchers.IO) {
             try {
                 val jsonString = context.contentResolver.openInputStream(uri)?.use { input ->
-                    input.bufferedReader().readText()
+                    input.readLimited(32 * 1024 * 1024).decodeToString()
                 } ?: return@withContext Result.failure(Exception("Cannot read file"))
                 val fallbackName = uri.lastPathSegment
                     ?.substringAfterLast('/')

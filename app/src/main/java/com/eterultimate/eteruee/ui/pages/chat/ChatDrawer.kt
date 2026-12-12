@@ -75,7 +75,7 @@ import com.eterultimate.eteruee.utils.navigateToChatPage
 import com.eterultimate.eteruee.utils.toDp
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.ChartColumn
@@ -292,19 +292,20 @@ fun ChatDrawerContent(
             // 助手选择器
             AssistantPicker(
                 settings = settings,
-                onUpdateSettings = {
-                    val updateJob = vm.updateSettings { it }
+                onUpdateSettings = { selected ->
                     scope.launch {
-                        updateJob.join()
                         val id = if (context.readBooleanPreference("create_new_conversation_on_start", true)) {
                             Uuid.random()
-                        } else {
-                            repo.getConversationsOfAssistant(it.assistantId)
-                                .first()
-                                .firstOrNull()
-                                ?.id ?: Uuid.random()
+                        } else try {
+                            repo.getConversationsOfAssistantPage(selected.assistantId, offset = 0, limit = 1)
+                                .items.firstOrNull()?.id ?: Uuid.random()
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            toaster.show("会话加载失败，请重试", type = ToastType.Error)
+                            return@launch
                         }
-                        navigateToChatPage(navigator = navController, chatId = id)
+                        navigateToChatPage(navController, chatId = id, assistantId = selected.assistantId)
                     }
                 },
                 modifier = Modifier.fillMaxWidth(),

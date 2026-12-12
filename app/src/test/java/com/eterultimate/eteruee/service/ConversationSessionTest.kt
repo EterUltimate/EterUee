@@ -23,6 +23,29 @@ import kotlin.uuid.Uuid
 
 class ConversationSessionTest {
     @Test
+    fun metadataCancellationIsIndependentOfGeneration() = runBlocking {
+        val id = Uuid.random()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val session = ConversationSession(id, Conversation.ofId(id), scope, {})
+        try {
+            val generation = scope.launch(start = CoroutineStart.LAZY) { awaitCancellation() }
+            session.setJob(generation)
+            val requests = List(2) {
+                scope.launch(start = CoroutineStart.LAZY) { awaitCancellation() }.also(session::trackMetadata)
+            }
+            assertTrue(requests.all { it.isActive })
+            session.cancelMetadata()
+            requests.forEach { it.join() }
+            assertTrue(requests.all { it.isCancelled })
+            assertTrue(generation.isActive)
+            session.cleanup()
+            assertTrue(generation.isCancelled)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
     fun `stop does not resume queued approval when predecessor cancels immediately`() = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val id = Uuid.random()

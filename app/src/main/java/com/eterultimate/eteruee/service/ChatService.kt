@@ -85,7 +85,6 @@ import com.eterultimate.eteruee.data.datastore.findModelById
 import com.eterultimate.eteruee.data.datastore.findProvider
 import com.eterultimate.eteruee.data.datastore.getAssistantById
 import com.eterultimate.eteruee.data.datastore.getCurrentAssistant
-import com.eterultimate.eteruee.data.datastore.getCurrentChatModel
 import com.eterultimate.eteruee.data.files.FilesManager
 import com.eterultimate.eteruee.data.model.Assistant
 import com.eterultimate.eteruee.data.model.Conversation
@@ -285,13 +284,11 @@ class ChatService(
     private fun launchWithConversationReference(
         conversationId: Uuid,
         block: suspend () -> Unit
-    ): Job = appScope.launch {
-        addConversationReference(conversationId)
-        try {
-            block()
-        } finally {
-            removeConversationReference(conversationId)
-        }
+    ) {
+        val session = sessions[conversationId] ?: return
+        session.trackMetadata(appScope.launch(start = CoroutineStart.LAZY) {
+            session.withRefSuspend { block() }
+        })
     }
 
     // ---- 对话状态访问 ----
@@ -329,29 +326,44 @@ class ChatService(
 
     // ---- 初始化对话 ----
 
-    suspend fun initializeConversation(conversationId: Uuid, assistantId: Uuid? = null) {
-        getOrCreateSession(conversationId) // 确保 session 存在
-        val conversation = conversationRepo.getConversationById(conversationId)
-        if (conversation != null) {
-            updateConversation(conversationId, conversation)
-            settingsStore.updateAssistant(conversation.assistantId)
-        } else {
-            // 新建对话, 并添加预设消息
-            val currentSettings = settingsStore.settingsFlowRaw.first()
-            val assistant = assistantId?.let(currentSettings::getAssistantById) ?: currentSettings.getCurrentAssistant()
-            if (assistant.id != currentSettings.assistantId) settingsStore.updateAssistant(assistant.id)
-            val newConversation = Conversation.ofId(
-                id = conversationId,
-                assistantId = assistant.id,
-                newConversation = true
-            ).updateCurrentMessages(assistant.presetMessages)
-            updateConversation(conversationId, newConversation)
+    suspend fun initializeConversation(
+        conversationId: Uuid,
+        assistantId: Uuid? = null,
+        selectAssistant: Boolean = false,
+    ) = withKeyMutex(conversationId) {
+        val session = getOrCreateSession(conversationId)
+        session.withRefSuspend {
+            if (!session.initialized) {
+                val conversation = conversationRepo.getConversationById(conversationId) ?: run {
+                    val settings = settingsStore.settingsFlowRaw.first()
+                    val assistant = if (assistantId == null) settings.getCurrentAssistant()
+                        else checkNotNull(settings.getAssistantById(assistantId)) { "Assistant not found" }
+                    Conversation.ofId(
+                        id = conversationId,
+                        assistantId = assistant.id,
+                        newConversation = true
+                    ).updateCurrentMessages(assistant.presetMessages)
+                }
+                // Publish once. Reopening a live conversation must not discard its streaming tail.
+                session.state.value = conversation
+                session.initialized = true
+            }
+            if (selectAssistant) {
+                val id = session.state.value.assistantId
+                val settings = settingsStore.settingsFlowRaw.first()
+                if (id != settings.assistantId && settings.getAssistantById(id) != null) settingsStore.updateAssistant(id)
+            }
         }
     }
 
     // ---- 发送消息 ----
 
-    fun sendMessage(conversationId: Uuid, content: List<UIMessagePart>, answer: Boolean = true) {
+    fun sendMessage(
+        conversationId: Uuid,
+        content: List<UIMessagePart>,
+        answer: Boolean = true,
+        onSaved: (() -> Unit)? = null,
+    ) {
         if (content.isEmptyInputMessage()) return
 
         val session = getOrCreateSession(conversationId)
@@ -360,13 +372,14 @@ class ChatService(
 
         val job = appScope.launch {
             try {
-                runCatching { previousJob?.join() }
+                previousJob?.join()
+                if (!session.initialized) initializeConversation(conversationId)
+                session.cancelMetadata()
                 finishInterruptedPendingTools(conversationId)
 
                 val currentConversation = session.state.value
                 val settings = settingsStore.settingsFlow.first()
-                val assistant = settings.getAssistantById(currentConversation.assistantId)
-                    ?: settings.getCurrentAssistant()
+                val assistant = checkNotNull(settings.getAssistantById(currentConversation.assistantId)) { "Assistant not found" }
                 val processedContent = preprocessUserInputParts(content, assistant)
 
                 // 添加消息到列表
@@ -377,6 +390,7 @@ class ChatService(
                     ).toMessageNode(),
                 )
                 saveConversation(conversationId, newConversation)
+                onSaved?.invoke()
 
                 // 开始补全
                 if (answer) {
@@ -530,8 +544,7 @@ class ChatService(
     ) {
         val settings = settingsStore.settingsFlow.first()
         val initialConversation = getConversationFlow(conversationId).value
-        val assistant = settings.getAssistantById(initialConversation.assistantId)
-            ?: settings.getCurrentAssistant()
+        val assistant = checkNotNull(settings.getAssistantById(initialConversation.assistantId)) { "Assistant not found" }
         val model = settings.findModelById(assistant.chatModelId ?: settings.chatModelId) ?: return
 
         val senderName = if (assistant.useAssistantAvatar) {
@@ -844,12 +857,12 @@ class ChatService(
                 params = backgroundTextGenerationParams(model, conversationId),
             )
 
-            // 生成完，conversation可能不是最新了，因此需要重新获取
-            conversationRepo.getConversationById(conversation.id)?.let {
-                saveConversation(
-                    conversationId,
-                    it.copy(title = result.choices[0].message?.toText()?.trim() ?: "")
-                )
+            val title = result.choices.firstOrNull()?.message?.toText()?.trim().orEmpty()
+            currentCoroutineContext().ensureActive()
+            if (title.isNotBlank() && conversationRepo.updateGeneratedTitle(conversation, title)) {
+                sessions[conversationId]?.state?.update { current ->
+                    if (current.title == conversation.title) current.copy(title = title) else current
+                }
             }
         }.onFailure {
             it.printStackTrace()
@@ -870,13 +883,6 @@ class ChatService(
             val model = settings.findModelById(settings.suggestionModelId) ?: return
             val provider = model.findProvider(settings.providers) ?: return
 
-            sessions[conversationId]?.let { session ->
-                updateConversation(
-                    conversationId,
-                    session.state.value.copy(chatSuggestions = emptyList())
-                )
-            }
-
             val providerHandler = providerManager.getProviderByType(provider)
             val result = providerHandler.generateText(
                 providerSetting = provider,
@@ -894,17 +900,13 @@ class ChatService(
                 result.choices[0].message?.toText()?.split("\n")?.map { it.trim() }
                     ?.filter { it.isNotBlank() } ?: emptyList()
 
-            val latestConversation = conversationRepo.getConversationById(conversationId)
-                ?: sessions[conversationId]?.state?.value
-                ?: conversation
-            saveConversation(
-                conversationId,
-                latestConversation.copy(
-                    chatSuggestions = suggestions.take(
-                        10
-                    )
-                )
-            )
+            val trimmed = suggestions.take(10)
+            currentCoroutineContext().ensureActive()
+            if (conversationRepo.updateGeneratedSuggestions(conversation, trimmed)) {
+                sessions[conversationId]?.state?.update { current ->
+                    if (current.updateAt == conversation.updateAt) current.copy(chatSuggestions = trimmed) else current
+                }
+            }
         }.onFailure {
             it.printStackTrace()
         }
@@ -962,8 +964,10 @@ class ChatService(
         }) { context.getString(R.string.chat_page_compress_handle_pending_tools) }
 
         val settings = settingsStore.settingsFlow.first()
+        val assistant = checkNotNull(settings.getAssistantById(conversation.assistantId)) { "Assistant not found" }
         val model = autoModel ?: settings.findModelById(settings.compressModelId)
-            ?: settings.getCurrentChatModel() ?: error("No model available for compression")
+            ?: settings.findModelById(assistant.chatModelId ?: settings.chatModelId)
+            ?: error("No model available for compression")
         val provider = model.findProvider(settings.providers) ?: error("Provider not found")
         val providerHandler = providerManager.getProviderByType(provider)
         val status = session.processingStatus.value
@@ -1126,6 +1130,7 @@ class ChatService(
         val session = getOrCreateSession(conversationId)
         checkFilesDelete(conversation, session.state.value)
         session.state.value = conversation
+        session.initialized = true
     }
 
     fun updateConversationState(conversationId: Uuid, update: (Conversation) -> Conversation) {
@@ -1278,8 +1283,7 @@ class ChatService(
 
         val currentConversation = getConversationFlow(conversationId).value
         val settings = settingsStore.settingsFlow.first()
-        val assistant = settings.getAssistantById(currentConversation.assistantId)
-            ?: settings.getCurrentAssistant()
+        val assistant = checkNotNull(settings.getAssistantById(currentConversation.assistantId)) { "Assistant not found" }
         val processedParts = preprocessUserInputParts(parts, assistant)
         var edited = false
 
@@ -1477,6 +1481,7 @@ class ChatService(
 
     suspend fun deleteConversation(conversationId: Uuid) {
         stopGeneration(conversationId)
+        sessions[conversationId]?.cancelMetadata()
         BackgroundShellManager.killConversation(conversationId.toString())
         withKeyMutex(conversationId) {
             conversationRepo.getConversationById(conversationId)?.let { conversationRepo.deleteConversation(it) }

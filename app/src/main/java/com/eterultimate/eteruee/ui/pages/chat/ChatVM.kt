@@ -7,18 +7,19 @@ import com.eterultimate.eteruee.data.files.ChatDraftStore
 import com.eterultimate.eteruee.data.model.ChatDraft
 import kotlinx.coroutines.flow.debounce
 import java.io.IOException
-import android.content.Context
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.core.net.toUri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.google.firebase.analytics.FirebaseAnalytics
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -27,12 +28,12 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import com.eterultimate.eteruee.ai.provider.Model
 import com.eterultimate.eteruee.ai.ui.UIMessage
-import com.eterultimate.eteruee.ai.ui.UIMessagePart
 import com.eterultimate.eteruee.ai.ui.isEmptyInputMessage
 import com.eterultimate.eteruee.R
 import com.eterultimate.eteruee.data.datastore.Settings
 import com.eterultimate.eteruee.data.datastore.SettingsStore
-import com.eterultimate.eteruee.data.datastore.getCurrentAssistant
+import com.eterultimate.eteruee.data.datastore.getAssistantById
+import com.eterultimate.eteruee.data.datastore.findModelById
 import com.eterultimate.eteruee.data.datastore.getCurrentChatModel
 import com.eterultimate.eteruee.data.files.FilesManager
 import com.eterultimate.eteruee.data.model.Assistant
@@ -53,6 +54,30 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.util.Locale
 import kotlin.uuid.Uuid
+
+internal enum class ChatLoadState { Loading, Ready, Failed }
+
+// A streaming reply changes the conversation on every chunk, but only a move changes its settings.
+internal fun Flow<Settings>.forConversation(conversation: Flow<Conversation>): Flow<Settings> =
+    combine(this, conversation.map { it.assistantId }.distinctUntilChanged()) { settings, assistantId ->
+        if (settings.assistantId == assistantId) settings else settings.copy(assistantId = assistantId)
+    }.distinctUntilChanged()
+
+internal data class ChatTarget(val assistantId: Uuid, val modelId: Uuid?) {
+    fun accepts(state: ChatLoadState, currentAssistantId: Uuid, settings: Settings, needsModel: Boolean): Boolean {
+        if (state != ChatLoadState.Ready || settings.init || currentAssistantId != assistantId) return false
+        val assistant = settings.getAssistantById(assistantId) ?: return false
+        if (!needsModel) return true
+        return modelId != null && modelId == (assistant.chatModelId ?: settings.chatModelId) &&
+            settings.findModelById(modelId) != null
+    }
+}
+
+internal fun ChatInputState.clearIfUnchanged(submitted: ChatDraft): Boolean {
+    if (toDraft() != submitted) return false
+    clearInput()
+    return true
+}
 
 class ChatVM(
     id: String,
@@ -100,13 +125,29 @@ class ChatVM(
     val mcpManager = chatService.mcpManager
 
 
-    private var draftLoaded = false
+    internal var loadState by mutableStateOf(ChatLoadState.Loading)
+        private set
     private var savedDraft = ChatDraft()
+    private var finalDraftSave: Job? = null
+
+    fun retryLoading() {
+        if (loadState != ChatLoadState.Failed) return
+        loadState = ChatLoadState.Loading
+        syncDraft()
+    }
 
     @OptIn(kotlinx.coroutines.FlowPreview::class)
     private fun syncDraft() = viewModelScope.launch {
-        chatService.initializeConversation(_conversationId, initialAssistantId)
-        val draft = draftStore.load(_conversationId)
+        val draft = try {
+            chatService.initializeConversation(_conversationId, initialAssistantId, selectAssistant = true)
+            draftStore.load(_conversationId)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            loadState = ChatLoadState.Failed
+            chatService.addError(error, _conversationId)
+            return@launch
+        }
         if (draft != null) {
             savedDraft = draft
             if (inputState.isEmpty() && !inputState.isEditing()) {
@@ -116,7 +157,7 @@ class ChatVM(
                 inputState.restoreDraft(if (stale) draft.withoutEditing() else draft)
             }
         }
-        draftLoaded = true
+        loadState = ChatLoadState.Ready
         launch {
             draftStore.deletions.collect {
                 if (it == _conversationId) {
@@ -152,9 +193,9 @@ class ChatVM(
     }
 
     override fun onCleared() {
-        if (draftLoaded) {
+        if (loadState == ChatLoadState.Ready) {
             val finalDraft = inputState.toDraft()
-            appScope.launch { saveDraft(finalDraft) }
+            finalDraftSave = appScope.launch { saveDraft(finalDraft) }
         }
         super.onCleared()
         // 移除对话引用
@@ -162,23 +203,9 @@ class ChatVM(
     }
 
     // 用户设置
-    val settings: StateFlow<Settings> =
-        settingsStore.settingsFlow.stateIn(viewModelScope, SharingStarted.Eagerly, Settings.dummy())
-
-    // Subagent 启用状态（可从设置中控制）
-    val enableSubagent = settings.map {
-        it.enableSubagent
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
-
-    // 网络搜索(每个助手独立)
-    val enableWebSearch = settings.map {
-        it.getCurrentAssistant().enableWebSearch
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
-
-    // 当前模型
-    val currentChatModel = settings.map { settings ->
-        settings.getCurrentChatModel()
-    }.stateIn(viewModelScope, SharingStarted.Lazily, null)
+    val settings: StateFlow<Settings> = settingsStore.settingsFlow
+        .forConversation(conversation)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, Settings.dummy())
 
     // 错误状态
     val errors: StateFlow<List<ChatError>> = chatService.errors
@@ -243,26 +270,53 @@ class ChatVM(
         }
     }
 
-    /**
-     * 处理消息发送
-     *
-     * @param content 消息内容
-     * @param answer 是否触发消息生成
-     */
-    fun handleMessageSend(content: List<UIMessagePart>, answer: Boolean = true) {
-        if (content.isEmptyInputMessage()) return
-        analytics.logEvent("ai_send_message", null)
+    private var editJob: Job? = null
 
-        chatService.sendMessage(_conversationId, content, answer)
+    internal fun submitInput(target: ChatTarget, answer: Boolean): Boolean {
+        val current = conversation.value
+        val messageId = inputState.editingMessage
+        val needsModel = answer && messageId == null
+        if (!target.accepts(loadState, current.assistantId, settingsStore.settingsFlow.value, needsModel)) return false
+        if (editJob?.isActive == true || conversationJob.value?.isActive == true) return false
+        val content = inputState.getContents()
+        if (content.isEmptyInputMessage()) return false
+        val submitted = inputState.toDraft()
+        if (messageId == null) {
+            analytics.logEvent("ai_send_message", null)
+            chatService.sendMessage(_conversationId, content, answer, onSaved = { clearSubmittedDraft(submitted) })
+        } else {
+            if (current.getMessageNodeByMessageId(messageId) == null) return false
+            analytics.logEvent("ai_edit_message", null)
+            editJob = viewModelScope.launch {
+                try {
+                    chatService.editMessage(_conversationId, messageId, content)
+                    clearSubmittedDraft(submitted)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    chatService.addError(error, _conversationId)
+                }
+            }
+        }
+        return true
     }
 
-    fun handleMessageEdit(parts: List<UIMessagePart>, messageId: Uuid) {
-        if (parts.isEmptyInputMessage()) return
-        analytics.logEvent("ai_edit_message", null)
-
-        viewModelScope.launch {
-            chatService.editMessage(_conversationId, messageId, parts)
+    private fun clearSubmittedDraft(submitted: ChatDraft) {
+        appScope.launch(Dispatchers.Main.immediate) {
+            if (!inputState.clearIfUnchanged(submitted)) return@launch
+            // A live page persists this change through snapshotFlow. A closed page has no collector.
+            finalDraftSave?.let { save ->
+                save.join()
+                draftStore.clearIfMatches(_conversationId, submitted)
+            }
         }
+    }
+
+    private fun canGenerate(): Boolean {
+        val snapshot = settings.value
+        if (snapshot.getAssistantById(snapshot.assistantId) == null) return false
+        return ChatTarget(snapshot.assistantId, snapshot.getCurrentChatModel()?.id)
+            .accepts(loadState, conversation.value.assistantId, settingsStore.settingsFlow.value, needsModel = true)
     }
 
     fun handleCompressContext(additionalPrompt: String, targetTokens: Int, keepRecentMessages: Int): Job =
@@ -290,6 +344,7 @@ class ChatVM(
         message: UIMessage,
         regenerateAssistantMsg: Boolean = true
     ) {
+        if (!canGenerate()) return
         analytics.logEvent("ai_regenerate_at_message", null)
         regeneratingNodeId = if (message.role == com.eterultimate.eteruee.ai.core.MessageRole.ASSISTANT && regenerateAssistantMsg) {
             conversation.value.getMessageNodeByMessage(message)?.id
@@ -308,6 +363,7 @@ class ChatVM(
         approved: Boolean,
         reason: String = ""
     ) {
+        if (!canGenerate()) return
         analytics.logEvent("ai_tool_approval", null)
         chatService.handleToolApproval(_conversationId, toolCallId, approved, reason)
     }
@@ -316,6 +372,7 @@ class ChatVM(
         toolCallId: String,
         answer: String,
     ) {
+        if (!canGenerate()) return
         analytics.logEvent("ai_tool_answer", null)
         chatService.handleToolApproval(_conversationId, toolCallId, approved = true, answer = answer)
     }
@@ -352,14 +409,24 @@ class ChatVM(
 
     fun moveConversationToAssistant(conversation: Conversation, targetAssistantId: Uuid) {
         viewModelScope.launch {
-            val conversationFull = conversationRepo.getConversationById(conversation.id) ?: return@launch
+            if (loadState != ChatLoadState.Ready || conversationJobs.value[conversation.id]?.isActive == true ||
+                settingsStore.settingsFlow.value.getAssistantById(targetAssistantId) == null) return@launch
+            val conversationFull = if (conversation.id == _conversationId) {
+                this@ChatVM.conversation.value
+            } else {
+                conversationRepo.getConversationById(conversation.id) ?: return@launch
+            }
             // 文件夹是助手内分组，切换助手后原文件夹在新助手下不可见，需清空归属避免会话丢失
             val updatedConversation = conversationFull.copy(
                 assistantId = targetAssistantId,
                 folderId = null,
             )
             if (conversation.id == _conversationId) {
-                chatService.saveConversation(_conversationId, updatedConversation)
+                if (updatedConversation.newConversation && updatedConversation.messageNodes.isEmpty()) {
+                    chatService.updateConversationState(_conversationId) { updatedConversation }
+                } else {
+                    chatService.saveConversation(_conversationId, updatedConversation)
+                }
                 settingsStore.updateAssistant(targetAssistantId)
             } else {
                 conversationRepo.updateConversation(updatedConversation)
@@ -374,13 +441,13 @@ class ChatVM(
     fun generateTitle(conversation: Conversation, force: Boolean = false) {
         viewModelScope.launch {
             val conversationFull = conversationRepo.getConversationById(conversation.id) ?: return@launch
-            chatService.generateTitle(_conversationId, conversationFull, force)
+            chatService.generateTitle(conversation.id, conversationFull, force)
         }
     }
 
     fun generateSuggestion(conversation: Conversation) {
         viewModelScope.launch {
-            chatService.generateSuggestion(_conversationId, conversation)
+            chatService.generateSuggestion(conversation.id, conversation)
         }
     }
 

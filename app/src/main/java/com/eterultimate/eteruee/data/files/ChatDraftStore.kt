@@ -37,6 +37,14 @@ class ChatDraftStore(
         mutex.withLock { read(fileOf(conversationId)) }
     }
 
+    // A send can finish after its page closes. Never delete a later draft or its attachments.
+    suspend fun clearIfMatches(conversationId: Uuid, submitted: ChatDraft): Unit = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val file = fileOf(conversationId)
+            if (read(file) == submitted) file.delete()
+        }
+    }
+
     suspend fun save(conversationId: Uuid, draft: ChatDraft) = withContext(Dispatchers.IO) {
         mutex.withLock {
             if (conversationId in deleted) return@withLock

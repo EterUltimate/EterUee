@@ -1,6 +1,5 @@
 package com.eterultimate.eteruee.data.repository
 
-import android.database.sqlite.SQLiteBlobTooBigException
 import android.util.Log
 import kotlinx.serialization.SerializationException
 import com.eterultimate.eteruee.data.model.computePreview
@@ -14,7 +13,6 @@ import androidx.paging.PagingSource
 import androidx.paging.map
 import androidx.room.immediateTransaction
 import androidx.room.useWriterConnection
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -383,9 +381,16 @@ class ConversationRepository(
         )
     }
 
-    /**
-     * 单列更新会话的文件夹归属，folderId 为 null 表示移出文件夹（未归类）。
-     */
+    // Late background responses may patch an existing row, never recreate a deleted chat.
+    suspend fun updateGeneratedTitle(source: Conversation, title: String): Boolean =
+        conversationDAO.updateGeneratedTitle(source.id.toString(), source.title, title.replaceLoneSurrogates()) == 1
+
+    suspend fun updateGeneratedSuggestions(source: Conversation, suggestions: List<String>): Boolean =
+        conversationDAO.updateGeneratedSuggestions(
+            source.id.toString(), source.updateAt.toEpochMilli(),
+            JsonInstant.encodeToString(suggestions).replaceLoneSurrogates()
+        ) == 1
+
     suspend fun updateConversationFolderId(conversationId: Uuid, folderId: Uuid?) {
         conversationDAO.updateFolderId(
             id = conversationId.toString(),
@@ -418,23 +423,12 @@ class ConversationRepository(
             var offset = 0
             val pageSize = 64
             while (true) {
-                val page = try {
-                    messageNodeDAO.getNodesOfConversationPaged(conversationId, pageSize, offset)
-                } catch (e: SQLiteBlobTooBigException) {
-                    e.printStackTrace()
-                    offset += pageSize
-                    continue
-                } catch (e: CancellationException) {
-                    // CancellationException 是 IllegalStateException 的子类，必须先重新抛出，否则取消后会在事务内无限循环（rikkahub 923ad3d91）
-                    throw e
-                } catch (e: IllegalStateException) {
-                    e.printStackTrace()
-                    offset += pageSize
-                    continue
-                }
+                // A later save replaces all rows. Never return a partial history on a read failure.
+                val page = messageNodeDAO.getNodesOfConversationPaged(conversationId, pageSize, offset)
                 if (page.isEmpty()) break
                 page.forEach { entity ->
-                    val messages = decodeNodeMessages(entity) ?: return@forEach
+                    val messages = decodeNodeMessages(entity)
+                    check(entity.selectIndex in messages.indices) { "Invalid selection in message node ${entity.id}" }
                     val nodeId = Uuid.parse(entity.id)
                     nodes.add(
                         MessageNode(
@@ -451,7 +445,7 @@ class ConversationRepository(
         }
     }
 
-    private fun decodeNodeMessages(entity: MessageNodeEntity): List<UIMessage>? {
+    private fun decodeNodeMessages(entity: MessageNodeEntity): List<UIMessage> {
         try {
             return JsonInstant.decodeFromString<List<UIMessage>>(entity.messages)
         } catch (e: SerializationException) {
@@ -465,8 +459,7 @@ class ConversationRepository(
                 } catch (_: SerializationException) {
                 }
             }
-            Log.e("ConversationRepository", "decodeNodeMessages: skip broken node ${entity.id}")
-            return null
+            throw IllegalStateException("Unable to decode message node ${entity.id}", e)
         }
     }
 

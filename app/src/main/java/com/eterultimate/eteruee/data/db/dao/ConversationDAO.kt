@@ -82,6 +82,12 @@ interface ConversationDAO {
     @Query("SELECT * FROM conversationentity WHERE is_pinned = 1 ORDER BY update_at DESC")
     fun getPinnedConversations(): Flow<List<ConversationEntity>>
 
+    @Query("UPDATE conversationentity SET title = :title WHERE id = :id AND title = :expected")
+    suspend fun updateGeneratedTitle(id: String, expected: String, title: String): Int
+
+    @Query("UPDATE conversationentity SET suggestions = :suggestions WHERE id = :id AND update_at = :expectedUpdate")
+    suspend fun updateGeneratedSuggestions(id: String, expectedUpdate: Long, suggestions: String): Int
+
     @Query("UPDATE conversationentity SET is_pinned = :isPinned WHERE id = :id")
     suspend fun updatePinStatus(id: String, isPinned: Boolean)
 

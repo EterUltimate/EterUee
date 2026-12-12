@@ -27,6 +27,20 @@ class ConversationSession(
 ) {
     // 会话状态
     val state = MutableStateFlow(initial)
+    @Volatile var initialized = false
+    private val metadataJobs = mutableSetOf<Job>()
+
+    @Synchronized
+    fun trackMetadata(job: Job) {
+        metadataJobs += job
+        job.invokeOnCompletion { synchronized(this) { metadataJobs.remove(job) } }
+        job.start()
+    }
+
+    @Synchronized
+    fun cancelMetadata() {
+        metadataJobs.toList().forEach { it.cancel() }
+    }
 
     // 原子引用计数
     private val refCount = AtomicInteger(0)
@@ -119,6 +133,7 @@ class ConversationSession(
     }
 
     fun cleanup() {
+        cancelMetadata()
         _generationJob.value = null
         cancelJobs()
         idleCheckJob?.cancel()

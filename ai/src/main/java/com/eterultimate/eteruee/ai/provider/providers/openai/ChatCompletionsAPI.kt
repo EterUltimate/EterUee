@@ -253,7 +253,7 @@ class ChatCompletionsAPI(
     // GLM 5.3+ always reasons. A proxy may prefix the backend model with its organization.
     private val glmVersion = Regex("""^glm-(\d+)\.(\d+)(?:[-_].*)?$""", RegexOption.IGNORE_CASE)
 
-    private fun glmEffort(level: ReasoningLevel): String? = when (level) {
+    private fun lowHighMaxEffort(level: ReasoningLevel): String? = when (level) {
         ReasoningLevel.OFF, ReasoningLevel.AUTO -> null
         ReasoningLevel.LOW -> "low"
         ReasoningLevel.MAX -> "max"
@@ -274,12 +274,14 @@ class ChatCompletionsAPI(
         stream: Boolean = false,
     ): JsonObject {
         val host = providerSetting.baseUrl.toHttpUrl().host
+        val moonshot = host.matchesHostOrSubdomain("api.moonshot.cn") || host.matchesHostOrSubdomain("api.moonshot.ai")
         // Mistral 的 Chat Completions 不接受 assistant 消息上的 reasoning_content 字段（422 extra_forbidden，
         // rikkahub#2271），官方 API 场景下不回传思考内容
         val allowReasoningField = !host.matchesHostOrSubdomain("mistral.ai")
         return buildJsonObject {
             put("model", params.model.modelId)
-            put("messages", buildMessages(messages, allowReasoningField = allowReasoningField))
+            val encoded = buildMessages(messages, allowReasoningField = allowReasoningField)
+            put("messages", if (moonshot) encoded.withMoonshotPrefill(messages) else encoded)
 
             if (isModelAllowTemperature(params.model)) {
                 if (params.temperature != null) put("temperature", params.temperature)
@@ -389,7 +391,7 @@ class ChatCompletionsAPI(
 
                     (host.matchesHostOrSubdomain("open.bigmodel.cn") || host.matchesHostOrSubdomain("api.z.ai")) &&
                         hasFixedGlmReasoning(params.model.modelId) -> {
-                        glmEffort(level)?.let { put("reasoning_effort", it) }
+                        lowHighMaxEffort(level)?.let { put("reasoning_effort", it) }
                     }
 
                     host.matchesHostOrSubdomain("open.bigmodel.cn") -> {
@@ -406,7 +408,13 @@ class ChatCompletionsAPI(
                         })
                     }
 
-                    host.matchesHostOrSubdomain("api.moonshot.cn") -> {
+                    moonshot && (ModelRegistry.KIMI_K3.match(params.model.modelId) ||
+                        ModelRegistry.KIMI_K3_ALIAS.match(params.model.modelId)) -> {
+                        // K3 always reasons, and uses the same low/high/max effort values as GLM 5.3+.
+                        lowHighMaxEffort(level)?.let { put("reasoning_effort", it) }
+                    }
+
+                    moonshot -> {
                         put("thinking", buildJsonObject {
                             put("type", if (!level.isEnabled) "disabled" else "enabled")
                             // K2.6 的 thinking.keep 默认为 null（忽略历史思考），思考开启时
@@ -455,7 +463,7 @@ class ChatCompletionsAPI(
                     }
 
                     hasFixedGlmReasoning(params.model.modelId) -> {
-                        glmEffort(level)?.let { put("reasoning_effort", it) }
+                        lowHighMaxEffort(level)?.let { put("reasoning_effort", it) }
                     }
 
                     else -> {
@@ -487,6 +495,34 @@ class ChatCompletionsAPI(
                 }
             }
         }.mergeCustomBody(params.customBody)
+    }
+
+    /** Moonshot continues hidden reasoning only from reasoning_content, never from visible <think> text. */
+    private fun JsonArray.withMoonshotPrefill(messages: List<UIMessage>): JsonArray {
+        val last = lastOrNull() as? JsonObject ?: return this
+        if (last["role"] != JsonPrimitive("assistant")) return this
+        val source = messages.lastOrNull { it.isValidToUpload() } ?: return this
+        if (source.role != MessageRole.ASSISTANT || source.isSynthetic) return this
+
+        val prefill = last.toMutableMap()
+        prefill["partial"] = JsonPrimitive(true)
+        val text = (source.parts.singleOrNull() as? UIMessagePart.Text)?.text
+        if (source.hiddenPrefill && text != null && last["content"] == JsonPrimitive(text)) {
+            val prefix = "<think>"
+            val suffix = "</think>"
+            val trimmed = text.trimStart()
+            if (trimmed.startsWith(prefix)) {
+                val body = trimmed.substring(prefix.length)
+                val end = body.indexOf(suffix)
+                // Unclosed reasoning is continued verbatim, including any final spaces or newlines.
+                val reasoning = if (end < 0) body.trimStart() else body.substring(0, end).trim()
+                val content = if (end < 0) "" else body.substring(end + suffix.length).trimStart()
+                if (reasoning.isEmpty() && content.isEmpty()) return JsonArray(dropLast(1))
+                if (reasoning.isNotEmpty()) prefill["reasoning_content"] = JsonPrimitive(reasoning)
+                prefill["content"] = JsonPrimitive(content)
+            }
+        }
+        return JsonArray(dropLast(1) + JsonObject(prefill))
     }
 
     private fun isModelAllowTemperature(model: Model): Boolean {

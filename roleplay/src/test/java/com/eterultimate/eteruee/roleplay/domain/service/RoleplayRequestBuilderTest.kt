@@ -30,6 +30,24 @@ class RoleplayRequestBuilderTest {
         )
     }
 
+    @Test fun onlyHiddenAssistantEntriesCanSeedNativeReasoning() {
+        for (id in listOf("prefill", "bias", "continuePrefill")) {
+            val request = make("""
+                {"identifier":"chatHistory"},
+                {"identifier":"$id","role":"assistant","content":"<think>Reply as {{char}}"}
+            """).request
+            val tail = request.messages.last()
+            assertEquals(id == "prefill", tail.hiddenPrefill)
+            assertEquals("<think>Reply as Alice", tail.toText())
+            assertTrue(request.messages.dropLast(1).none { it.hiddenPrefill })
+        }
+        val history = listOf(ChatMessage(role = MessageRole.ASSISTANT, content = "<think>visible"))
+        val continued = RoleplayRequestBuilder.build(
+            chat, character, Model("kimi-k3"), history, 0.7f, 50, trigger = "continue"
+        )
+        assertFalse(continued.request.messages.last().hiddenPrefill)
+    }
+
     @Test fun nativeToolEntriesSurvivePersistenceAndUseMatchingCalls() {
         val result = make("""
             {"identifier":"main","role":"system","content":"original","fields":{"custom":"kept"}},

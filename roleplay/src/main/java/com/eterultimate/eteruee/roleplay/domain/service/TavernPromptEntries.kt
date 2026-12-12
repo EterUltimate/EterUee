@@ -114,7 +114,9 @@ internal class TavernPromptEntries(private val chat: ChatMetadata, private val c
                 "tool" -> MessageRole.TOOL
                 else -> MessageRole.SYSTEM
             }
-            return PromptPart(name, UIMessage(role = messageRole, parts = parts))
+            // Start Reply With and Continue are visible reply text, even when they open with <think>.
+            val hiddenPrefill = messageRole == MessageRole.ASSISTANT && id != "bias" && id != "continuePrefill"
+            return PromptPart(name, UIMessage(role = messageRole, parts = parts, hiddenPrefill = hiddenPrefill))
         }
     }
 

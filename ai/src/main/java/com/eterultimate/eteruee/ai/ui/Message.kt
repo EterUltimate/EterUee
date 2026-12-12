@@ -42,6 +42,9 @@ data class UIMessage(
     val lastUsage: TokenUsage? = null,
     val stepCount: Int = 0,
     val isContextCheckpoint: Boolean = false,
+    // A preset can supply an invisible assistant prefix. Never infer this from user history or generic injections.
+    @Transient
+    val hiddenPrefill: Boolean = false,
 ) {
     private fun appendChunk(chunk: MessageChunk): UIMessage {
         val choice = chunk.choices.getOrNull(0)

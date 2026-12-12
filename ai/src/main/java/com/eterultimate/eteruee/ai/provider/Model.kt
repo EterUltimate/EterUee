@@ -1,5 +1,6 @@
 ﻿package com.eterultimate.eteruee.ai.provider
 
+import com.eterultimate.eteruee.ai.registry.ModelRegistry
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlin.uuid.Uuid
@@ -17,7 +18,14 @@ data class Model(
     val abilities: List<ModelAbility> = emptyList(),
     val tools: Set<BuiltInTools> = emptySet(),
     val providerOverwrite: ProviderSetting? = null,
-)
+    @SerialName("contextLength")
+    val contextLengthOverride: Int? = null,
+) {
+    val contextLength: Int
+        get() = contextLengthOverride?.takeIf { it > 0 }
+            ?: ModelRegistry.MODEL_CONTEXT_LENGTH.getData(modelId)?.takeIf { it > 0 }
+            ?: 1_000_000
+}
 
 /**
  * 按空格分隔的关键词筛选模型：忽略大小写，每个关键词都要命中模型 ID 或显示名称的一部分，

@@ -1,6 +1,9 @@
 package com.eterultimate.eteruee.ai.provider.providers
 
 import android.content.Context
+import com.eterultimate.eteruee.ai.core.MessageRole
+import com.eterultimate.eteruee.ai.provider.providers.chatgpt.ChatGPTAccount
+import com.eterultimate.eteruee.ai.ui.UIMessageChoice
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
@@ -57,11 +60,13 @@ class OpenAIProvider(
     private val keyRoulette = if (context != null) KeyRoulette.lru(context) else KeyRoulette.default()
 
     private val chatCompletionsAPI = ChatCompletionsAPI(client = client, keyRoulette = keyRoulette)
-    private val responseAPI = ResponseAPI(client = client, keyRoulette = keyRoulette)
+    private val account = context?.let { ChatGPTAccount(it, client) }
+    private val responseAPI = ResponseAPI(client = client, keyRoulette = keyRoulette, account = account)
 
 
     override suspend fun listModels(providerSetting: ProviderSetting.OpenAI): List<Model> =
         withContext(Dispatchers.IO) {
+            if (providerSetting.useChatGptAccount) return@withContext requireNotNull(account).models(providerSetting)
             val key = keyRoulette.next(providerSetting.apiKey, providerSetting.id.toString())
             val request = Request.Builder()
                 .url("${providerSetting.baseUrl}/models")
@@ -123,7 +128,7 @@ class OpenAIProvider(
         val value = bodyJson.getByKey(providerSetting.balanceOption.resultPath)
         val digitalValue = value.toDoubleOrNull()
         if(digitalValue != null) {
-            "%.2f".format(digitalValue)
+            "%.2f".format(java.util.Locale.ROOT, digitalValue)
         } else {
             value
         }
@@ -133,7 +138,7 @@ class OpenAIProvider(
         providerSetting: ProviderSetting.OpenAI,
         messages: List<UIMessage>,
         params: TextGenerationParams
-    ): Flow<MessageChunk> = if (providerSetting.useResponseApi) {
+    ): Flow<MessageChunk> = if (providerSetting.useResponseApi || providerSetting.useChatGptAccount) {
         responseAPI.streamText(
             providerSetting = providerSetting,
             messages = messages,
@@ -151,7 +156,20 @@ class OpenAIProvider(
         providerSetting: ProviderSetting.OpenAI,
         messages: List<UIMessage>,
         params: TextGenerationParams
-    ): MessageChunk = if (providerSetting.useResponseApi) {
+    ): MessageChunk = if (providerSetting.useChatGptAccount) {
+        var result = UIMessage(role = MessageRole.ASSISTANT, parts = emptyList(), modelId = params.model.id)
+        var last: MessageChunk? = null
+        responseAPI.streamText(providerSetting, messages, params).collect { chunk ->
+            result += chunk
+            last = chunk
+        }
+        MessageChunk(
+            id = last?.id.orEmpty(),
+            model = params.model.modelId,
+            choices = listOf(UIMessageChoice(0, null, result, last?.choices?.firstOrNull()?.finishReason)),
+            usage = result.usage ?: last?.usage
+        )
+    } else if (providerSetting.useResponseApi) {
         responseAPI.generateText(
             providerSetting = providerSetting,
             messages = messages,

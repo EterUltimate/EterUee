@@ -32,14 +32,8 @@ class GoogleProviderMessageTest {
         provider = GoogleProvider(OkHttpClient())
     }
 
-    // Helper to invoke private buildContents method via reflection
     private fun invokeBuildContents(messages: List<UIMessage>): JsonArray {
-        val method = GoogleProvider::class.java.getDeclaredMethod(
-            "buildContents",
-            List::class.java
-        )
-        method.isAccessible = true
-        return method.invoke(provider, messages) as JsonArray
+        return provider.buildContents(messages)
     }
 
     @Test

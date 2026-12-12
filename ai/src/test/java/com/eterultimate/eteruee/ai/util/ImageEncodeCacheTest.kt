@@ -20,4 +20,19 @@ class ImageEncodeCacheTest {
         assertNotEquals(base, ImageEncodeCache.cacheKey("/tmp/a.jpg", 1000L, 4096L, 85))
         assertNotEquals(base, ImageEncodeCache.cacheKey("/tmp/a.jpg", 1000L, 2048L, 90))
     }
+
+    @Test
+    fun `replacement preserving size and timestamp invalidates image cache`() {
+        val file = kotlin.io.path.createTempFile().toFile()
+        try {
+            file.writeBytes(byteArrayOf(1, 2))
+            val stamp = file.lastModified()
+            val before = ImageEncodeCache.cacheKey(file.absolutePath, stamp, file.length(), 85)
+            file.writeBytes(byteArrayOf(2, 1))
+            file.setLastModified(stamp)
+            assertNotEquals(before, ImageEncodeCache.cacheKey(file.absolutePath, stamp, file.length(), 85))
+        } finally {
+            file.delete()
+        }
+    }
 }

@@ -4,6 +4,7 @@ import android.content.Context
 import kotlinx.coroutines.flow.Flow
 import com.eterultimate.eteruee.tts.model.AudioChunk
 import com.eterultimate.eteruee.tts.model.TTSRequest
+import com.eterultimate.eteruee.tts.provider.providers.DeepSeekTTSProvider
 import com.eterultimate.eteruee.tts.provider.providers.ElevenLabsTTSProvider
 import com.eterultimate.eteruee.tts.provider.providers.GeminiTTSProvider
 import com.eterultimate.eteruee.tts.provider.providers.GroqTTSProvider
@@ -28,6 +29,7 @@ class TTSManager(private val context: Context) {
     private val stepProvider = StepTTSProvider()
     private val volcengineProvider = VolcengineTTSProvider()
     private val elevenLabsProvider = ElevenLabsTTSProvider()
+    private val deepSeekProvider = DeepSeekTTSProvider()
 
     fun generateSpeech(
         providerSetting: TTSProviderSetting,
@@ -45,6 +47,7 @@ class TTSManager(private val context: Context) {
             is TTSProviderSetting.ElevenLabs -> elevenLabsProvider.generateSpeech(context, providerSetting, request)
             is TTSProviderSetting.Step -> stepProvider.generateSpeech(context, providerSetting, request)
             is TTSProviderSetting.Volcengine -> volcengineProvider.generateSpeech(context, providerSetting, request)
+            is TTSProviderSetting.DeepSeek -> deepSeekProvider.generateSpeech(context, providerSetting, request)
         }
     }
 
@@ -65,6 +68,7 @@ class TTSManager(private val context: Context) {
             is TTSProviderSetting.ElevenLabs -> elevenLabsProvider.promptGuidance
             is TTSProviderSetting.Step -> stepProvider.promptGuidance
             is TTSProviderSetting.Volcengine -> volcengineProvider.promptGuidance
+            is TTSProviderSetting.DeepSeek -> deepSeekProvider.promptGuidance
         }
     }
 }

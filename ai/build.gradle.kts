@@ -38,6 +38,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 //    externalNativeBuild {
 //        cmake {
@@ -53,6 +54,9 @@ android {
 
 dependencies {
     implementation(project(":common"))
+    implementation(libs.androidx.browser)
+    implementation(libs.ktor.server.core)
+    implementation(libs.ktor.server.cio)
 
     // Compose
     implementation(libs.androidx.core.ktx)
@@ -71,6 +75,7 @@ dependencies {
 
     // tests
     testImplementation(libs.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
 }

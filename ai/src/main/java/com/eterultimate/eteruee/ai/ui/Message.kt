@@ -20,7 +20,7 @@ import kotlin.uuid.Uuid
 // Signed provider blocks must remain byte-for-byte intact when the next delta arrives.
 private fun UIMessagePart.isSealedBlock(): Boolean = metadata?.let {
     "signature" in it || "thoughtSignature" in it || "redactedData" in it ||
-        "interactionsSignature" in it || "interactionsStep" in it
+        "interactionsSignature" in it || "interactionsStep" in it || "googleServerStep" in it
 } == true
 
 // 公共消息抽象, 具体的Provider实现会转换为API接口需要的DTO
@@ -57,7 +57,8 @@ data class UIMessage(
                         } else {
                             val lastPart = acc.lastOrNull()
                             if (lastPart is UIMessagePart.Text && !lastPart.isSealedBlock() &&
-                                deltaPart.metadata?.containsKey("interactionsStep") != true
+                                deltaPart.metadata?.containsKey("interactionsStep") != true &&
+                                deltaPart.metadata?.containsKey("googleServerStep") != true
                             ) {
                                 // Append to the last Text part
                                 acc.dropLast(1) + lastPart.copy(
@@ -192,16 +193,21 @@ data class UIMessage(
         }
     }
 
+    fun contextTokens(): Int? {
+        val request = lastUsage ?: usage?.takeIf { stepCount <= 1 } ?: return null
+        return request.promptTokens + request.completionTokens
+    }
+
     fun getTools() = parts.filterIsInstance<UIMessagePart.Tool>()
 
     fun isValidToUpload() = parts.any { part ->
         when (part) {
-            is UIMessagePart.Text -> part.text.isNotBlank()
+            is UIMessagePart.Text -> part.text.isNotBlank() || part.metadata != null
             is UIMessagePart.Image -> part.url.isNotBlank()
             is UIMessagePart.Video -> part.url.isNotBlank()
             is UIMessagePart.Audio -> part.url.isNotBlank()
             is UIMessagePart.Document -> part.url.isNotBlank()
-            is UIMessagePart.Reasoning -> part.reasoning.isNotBlank()
+            is UIMessagePart.Reasoning -> part.reasoning.isNotBlank() || part.metadata != null
             else -> true
         }
     }

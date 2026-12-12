@@ -4,70 +4,94 @@ import android.util.Log
 import java.io.File
 import java.security.MessageDigest
 
+private const val TAG = "ImageEncodeCache"
+
 /**
- * 历史图片编码结果的磁盘缓存（rikkahub#2292 同型缺陷）。
+ * 发送给模型前压缩好的图片（JPEG 字节）的磁盘缓存。
  *
- * FileEncoder.compressAndEncode 是纯函数，数据库里只存原图路径，每轮请求（含多轮工具调用）
- * 都会对同一张历史图片重复解码、JPEG 重编码、base64 转换，图片多时每轮明显卡顿。
- * 这里按 原图路径 + lastModified + 文件大小 + 编码参数 做缓存键，把编码出的 JPEG base64 字节
- * 落到 cacheDir，命中时跳过解码与编码，只读缓存文件。
- *
- * 原图被修改（mtime/大小变化）时键自然失效；缓存只增不减到容量上限后按最后修改时间清理。
+ * 历史图片在每轮请求、每次工具调用后都会重新构建请求体，没有缓存时每次都要全尺寸解码再 JPEG 编码。
+ * key 包含原图路径、修改时间、大小和压缩参数，原图变化后自然换 key；旧条目按最近使用时间淘汰。
+ * 由应用启动时 初始化缓存目录；未初始化时（例如单元测试）不缓存。
  */
 object ImageEncodeCache {
-    private const val TAG = "ImageEncodeCache"
-    private const val ENCODER_VERSION = "v1"
-    private const val MAX_CACHE_BYTES = 256L * 1024 * 1024
-    private const val PRUNE_INTERVAL = 32
+    // 压缩逻辑变化时递增，让旧缓存失效
+    private const val VERSION = 2
+    private const val MAX_TOTAL_BYTES = 256L * 1024 * 1024
 
-    private var cacheDir: File? = null
-    private var putCount = 0
+    @Volatile
+    private var dir: File? = null
 
-    /** 应用启动时注入 cacheDir；未初始化时缓存静默禁用（直接走原编码路径） */
-    fun init(dir: File) {
-        cacheDir = dir.apply { mkdirs() }
-        pruneLocked()
+    fun init(cacheDir: File) {
+        dir = cacheDir
+    }
+
+    internal fun get(key: String): File? {
+        val file = fileOf(key) ?: return null
+        if (!file.isFile || file.length() == 0L) return null
+        file.setLastModified(System.currentTimeMillis())
+        return file
+    }
+
+    internal fun put(key: String, bytes: ByteArray) {
+        if (bytes.isEmpty()) return
+        val target = fileOf(key) ?: return
+        runCatching {
+            val parent = target.parentFile ?: return
+            parent.mkdirs()
+            // 先写临时文件再重命名，避免并发请求读到写了一半的缓存
+            val temp = File.createTempFile("tmp_", ".part", parent)
+            try {
+                temp.writeBytes(bytes)
+                if (!temp.renameTo(target)) {
+                    target.delete()
+                    check(temp.renameTo(target)) { "Failed to move cache file to $target" }
+                }
+            } finally {
+                temp.delete()
+            }
+            trim(parent)
+        }.onFailure {
+            Log.w(TAG, "Failed to write encoded image cache", it)
+        }
     }
 
     internal fun cacheKey(path: String, lastModified: Long, length: Long, quality: Int): String {
-        // 仅作缓存键使用（非安全用途），选 SHA-256 避免 CodeQL 对 MD5 的密码学告警
+        val source = File(path)
         val digest = MessageDigest.getInstance("SHA-256")
-            .digest("$path|$lastModified|$length|$quality|$ENCODER_VERSION".toByteArray())
-        return digest.joinToString("") { "%02x".format(it) }
+        // An editor can replace the contents without changing the filename, timestamp or size.
+        if (source.isFile) {
+            source.inputStream().buffered().use { input ->
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    digest.update(buffer, 0, count)
+                }
+            }
+        }
+        val fingerprint = digest.digest().joinToString("") { "%02x".format(it) }
+        return "$path|$lastModified|$length|$quality|$fingerprint"
+    }
+
+    private fun fileOf(key: String): File? {
+        val dir = dir ?: return null
+        return dir.resolve("${sha256("$VERSION|$key")}.jpg")
     }
 
     @Synchronized
-    fun get(key: String): ByteArray? {
-        val dir = cacheDir ?: return null
-        return runCatching {
-            val file = File(dir, key)
-            if (file.isFile) file.readBytes() else null
-        }.getOrElse {
-            Log.w(TAG, "read encoded image cache failed", it)
-            null
-        }
-    }
-
-    @Synchronized
-    fun put(key: String, bytes: ByteArray) {
-        val dir = cacheDir ?: return
-        runCatching {
-            File(dir, key).writeBytes(bytes)
-            if (++putCount % PRUNE_INTERVAL == 0) pruneLocked()
-        }.onFailure {
-            Log.w(TAG, "write encoded image cache failed", it)
-        }
-    }
-
-    /** 超出容量上限时按最后修改时间从旧到新删除 */
-    private fun pruneLocked() {
-        val dir = cacheDir ?: return
-        val files = dir.listFiles()?.filter { it.isFile } ?: return
+    private fun trim(dir: File) {
+        val files = dir.listFiles()?.filter { it.isFile && it.extension == "jpg" } ?: return
         var total = files.sumOf { it.length() }
-        if (total <= MAX_CACHE_BYTES) return
-        files.sortedBy { it.lastModified() }.forEach { file ->
-            if (total <= MAX_CACHE_BYTES) return
-            if (file.delete()) total -= file.length()
+        if (total <= MAX_TOTAL_BYTES) return
+        for (file in files.sortedBy { it.lastModified() }) {
+            if (total <= MAX_TOTAL_BYTES) break
+            val size = file.length()
+            if (file.delete()) total -= size
         }
     }
+
+    private fun sha256(input: String): String =
+        MessageDigest.getInstance("SHA-256")
+            .digest(input.toByteArray())
+            .joinToString("") { "%02x".format(it) }
 }

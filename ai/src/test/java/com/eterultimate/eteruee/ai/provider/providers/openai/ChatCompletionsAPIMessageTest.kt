@@ -472,7 +472,7 @@ class ChatCompletionsAPIMessageTest {
     }
 
     @Test
-    fun `handleMessageChunk keeps complete images separate and joins raw base64 deltas`() {
+    fun `handleMessageChunk keeps separate images in complete responses and streaming deltas`() {
         val images = Json.parseToJsonElement(
             """{
                 "images": [{"type":"image_url","image_url":{"url":"data:image/jpeg;base64,YQ=="}}],
@@ -488,17 +488,17 @@ class ChatCompletionsAPIMessageTest {
         val complete = MessageChunk("id", "model", listOf(UIMessageChoice(0, null, response, "stop")))
         assertEquals(expected, messages.handleMessageChunk(complete).last().parts)
 
-        fun raw(vararg data: String) = UIMessage(
-            role = MessageRole.ASSISTANT,
-            parts = data.map { UIMessagePart.Image(it) }
+        fun raw(data: String) = invokeParseMessage(
+            Json.parseToJsonElement("""{"multi_mod_content":[{"inline_data":{"data":"$data"}}]}""").jsonObject
         )
-        val deltas = listOf(raw("YW"), raw("Jj", "ZA=="), invokeParseMessage(images))
+        val deltas = listOf(raw("YWJj"), raw("ZA=="), invokeParseMessage(images))
         val streamed = deltas.fold(messages) { history, delta ->
             history.handleMessageChunk(MessageChunk("id", "model", listOf(UIMessageChoice(0, delta, null, null))))
         }
+        val png = buildJsonObject { put("mimeType", "image/png") }
         val rawImages = listOf(
-            UIMessagePart.Image("data:image/png;base64,YWJj"),
-            UIMessagePart.Image("data:image/png;base64,ZA==")
+            UIMessagePart.Image("data:image/png;base64,YWJj", png),
+            UIMessagePart.Image("data:image/png;base64,ZA==", png)
         )
         assertEquals(rawImages + expected, streamed.last().parts)
     }

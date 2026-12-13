@@ -841,10 +841,9 @@ class ChatCompletionsAPI(
     private data class ParsedImageContent(
         val base64: String,
         val mimeType: String,
-        val fromDataUri: Boolean = false,
     ) {
         fun toImageUrl(wrapAsDataUri: Boolean): String {
-            return if (fromDataUri || wrapAsDataUri) "data:$mimeType;base64,$base64" else base64
+            return if (wrapAsDataUri) "data:$mimeType;base64,$base64" else base64
         }
     }
 
@@ -865,8 +864,7 @@ class ChatCompletionsAPI(
             val mimeType = data.substring("data:".length, base64Index).substringBefore(";")
             return ParsedImageContent(
                 base64 = data.substring(base64Index + base64Marker.length),
-                mimeType = normalizeImageMime(mimeType),
-                fromDataUri = true
+                mimeType = normalizeImageMime(mimeType)
             )
         }
         require(allowRawBase64) {

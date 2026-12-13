@@ -437,7 +437,7 @@ class ResponseAPI(
         })
     }
 
-    private fun parseResponseDelta(jsonObject: JsonObject): MessageChunk? {
+    internal fun parseResponseDelta(jsonObject: JsonObject): MessageChunk? {
         val chunkType = jsonObject["type"]?.jsonPrimitive?.content ?: error("chunk type not found")
 
         when (chunkType) {
@@ -550,7 +550,7 @@ class ResponseAPI(
                                 index = 0,
                                 delta = UIMessage(
                                     role = MessageRole.ASSISTANT,
-                                    parts = listOf(UIMessagePart.Image(url = ""))
+                                    parts = listOf(UIMessagePart.Image(url = "", streamId = id))
                                 ),
                                 message = null,
                                 finishReason = null
@@ -597,7 +597,7 @@ class ResponseAPI(
                 } else if (type == "image_generation_call") {
                     val result = item["result"]?.jsonPrimitive?.content ?: error("result not found")
                     return MessageChunk(
-                        id = item["id"]?.jsonPrimitive?.content ?: error("item_id not found"),
+                        id = id,
                         model = "",
                         choices = listOf(
                             UIMessageChoice(
@@ -605,7 +605,7 @@ class ResponseAPI(
                                 delta = UIMessage(
                                     role = MessageRole.ASSISTANT,
                                     parts = listOf(
-                                        UIMessagePart.Image(url = result)
+                                        UIMessagePart.Image(url = result, streamId = id)
                                     )
                                 ),
                                 message = null,

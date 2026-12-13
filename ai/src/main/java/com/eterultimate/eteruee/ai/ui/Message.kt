@@ -35,11 +35,11 @@ data class UIMessage(
     val isSynthetic: Boolean = false,
 ) {
     private fun appendChunk(chunk: MessageChunk): UIMessage {
-        val choice = chunk.choices.firstOrNull() ?: return this
-        val message = choice.delta ?: choice.message
+        val choice = chunk.choices.getOrNull(0)
+        val message = choice?.delta ?: choice?.message
         return message?.let { delta ->
             // Handle Parts
-            var newParts = delta.parts.foldIndexed(parts) { index, acc, deltaPart ->
+            var newParts = delta.parts.fold(parts) { acc, deltaPart ->
                 when (deltaPart) {
                     is UIMessagePart.Text -> {
                         // Skip empty text deltas
@@ -57,26 +57,7 @@ data class UIMessage(
                         }
                     }
 
-                    is UIMessagePart.Image -> {
-                        val lastPart = acc.lastOrNull()
-                        if (deltaPart.url.startsWith("data:", ignoreCase = true)) {
-                            acc + deltaPart
-                        } else if (choice.delta != null && index == 0 && lastPart is UIMessagePart.Image) {
-                            // Append to the last Image part (for streaming base64)
-                            acc.dropLast(1) + lastPart.copy(
-                                url = lastPart.url + deltaPart.url,
-                                metadata = deltaPart.metadata ?: lastPart.metadata
-                            )
-                        } else {
-                            // Create new Image part
-                            val mime = deltaPart.metadata
-                                ?.get("mimeType")
-                                ?.jsonPrimitive
-                                ?.contentOrNull
-                                ?: "image/png"
-                            acc + deltaPart.copy(url = "data:$mime;base64,${deltaPart.url}")
-                        }
-                    }
+                    is UIMessagePart.Image -> acc.appendImage(deltaPart)
 
                     is UIMessagePart.Reasoning -> {
                         // Skip empty reasoning deltas
@@ -217,6 +198,27 @@ data class UIMessage(
             parts = listOf(UIMessagePart.Text(prompt))
         )
     }
+}
+
+private fun List<UIMessagePart>.appendImage(image: UIMessagePart.Image): List<UIMessagePart> {
+    val streamId = image.streamId
+    val index = if (streamId.isNullOrBlank()) -1 else indexOfLast {
+        it is UIMessagePart.Image && it.streamId == streamId
+    }
+    val previous = getOrNull(index) as? UIMessagePart.Image
+    val metadata = image.metadata ?: previous?.metadata
+    val url = when {
+        image.url.startsWith("data:", ignoreCase = true) -> image.url
+        !previous?.url.isNullOrEmpty() -> previous.url + image.url
+        image.url.isEmpty() -> ""
+        else -> {
+            val mime = metadata?.get("mimeType")?.jsonPrimitive?.contentOrNull ?: "image/png"
+            "data:$mime;base64,${image.url}"
+        }
+    }
+    val part = image.copy(url = url, metadata = metadata)
+    if (index < 0) return this + part
+    return toMutableList().apply { set(index, part) }
 }
 
 private fun String.stripInlineDataUrlsForSummary(): String =

@@ -259,6 +259,35 @@ class ResponseAPIMessageTest {
     }
 
     @Test
+    fun `streamed images fill their own placeholders when results arrive out of order`() {
+        fun imageEvent(id: String, result: String? = null) = buildJsonObject {
+            put("type", if (result == null) "response.output_item.added" else "response.output_item.done")
+            put("item", buildJsonObject {
+                put("type", "image_generation_call")
+                put("id", id)
+                if (result != null) put("result", result)
+            })
+        }
+        val events = listOf(
+            imageEvent("first"),
+            buildJsonObject {
+                put("type", "response.output_text.delta")
+                put("delta", "caption")
+            },
+            imageEvent("second"),
+            imageEvent("second", "Yg=="),
+            imageEvent("first", "YQ==")
+        )
+        val message = events.fold(UIMessage(role = MessageRole.ASSISTANT, parts = emptyList())) { current, event ->
+            current + requireNotNull(api.parseResponseDelta(event))
+        }
+        assertEquals(3, message.parts.size)
+        assertEquals("data:image/png;base64,YQ==", (message.parts[0] as UIMessagePart.Image).url)
+        assertEquals(UIMessagePart.Text("caption"), message.parts[1])
+        assertEquals("data:image/png;base64,Yg==", (message.parts[2] as UIMessagePart.Image).url)
+    }
+
+    @Test
     fun `assistant images should be re-uploaded instead of referencing stored generation calls`() {
         val assistantMessage = UIMessage(
             role = MessageRole.ASSISTANT,

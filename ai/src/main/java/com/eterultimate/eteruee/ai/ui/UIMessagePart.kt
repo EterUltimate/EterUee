@@ -3,6 +3,7 @@ package com.eterultimate.eteruee.ai.ui
 import kotlinx.serialization.Contextual
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import com.eterultimate.eteruee.ai.util.json
@@ -49,7 +50,8 @@ sealed class UIMessagePart {
     @SerialName("image")
     data class Image(
         val url: String,
-        override var metadata: JsonObject? = null
+        override var metadata: JsonObject? = null,
+        @Transient val streamId: String? = null,
     ) : UIMessagePart()
 
     @Serializable

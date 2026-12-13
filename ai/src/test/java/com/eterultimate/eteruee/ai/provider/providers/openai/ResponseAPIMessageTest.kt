@@ -18,6 +18,7 @@ import com.eterultimate.eteruee.ai.provider.ProviderSetting
 import com.eterultimate.eteruee.ai.provider.TextGenerationParams
 import com.eterultimate.eteruee.ai.ui.UIMessage
 import com.eterultimate.eteruee.ai.ui.UIMessagePart
+import com.eterultimate.eteruee.ai.ui.finishStreamingParts
 import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -256,6 +257,42 @@ class ResponseAPIMessageTest {
             else -> false
         }
         assertTrue("First assistant should contain 'Hello'", hasHello)
+    }
+
+    @Test
+    fun `streamed images fill their own placeholders when results arrive out of order`() {
+        fun imageEvent(id: String, result: String? = null) = buildJsonObject {
+            put("type", if (result == null) "response.output_item.added" else "response.output_item.done")
+            put("item", buildJsonObject {
+                put("type", "image_generation_call")
+                put("id", id)
+                if (result != null) put("result", result)
+            })
+        }
+        val started = listOf(
+            imageEvent("first"),
+            buildJsonObject {
+                put("type", "response.output_text.delta")
+                put("delta", "caption")
+            },
+            imageEvent("second"),
+            imageEvent("second", "Yg==")
+        ).fold(UIMessage(role = MessageRole.ASSISTANT, parts = emptyList())) { current, event ->
+            current + requireNotNull(api.parseResponseDelta(event))
+        }
+        val caption = UIMessagePart.Text("caption")
+        val first = UIMessagePart.Image("data:image/png;base64,YQ==")
+        val second = UIMessagePart.Image("data:image/png;base64,Yg==")
+        assertEquals(listOf(caption, second), started.finishStreamingParts().parts)
+
+        val done = requireNotNull(api.parseResponseDelta(imageEvent("first", "YQ==")))
+        val completed = started + done
+        assertEquals(completed, completed + done)
+        assertEquals(listOf(first, caption, second), completed.finishStreamingParts().parts)
+
+        assertEquals(null, api.parseResponseDelta(imageEvent(" ")))
+        val anonymous = requireNotNull(api.parseResponseDelta(imageEvent(" ", "Yw==")))
+        assertEquals(UIMessagePart.Image("data:image/png;base64,Yw=="), (completed + anonymous).parts.last())
     }
 
     @Test

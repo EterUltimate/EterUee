@@ -1,5 +1,6 @@
 package com.eterultimate.eteruee.ai.provider.providers.openai
 
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -471,33 +472,35 @@ class ChatCompletionsAPIMessageTest {
     }
 
     @Test
-    fun `handleMessageChunk should use image mime metadata without double prefix`() {
-        val messages = listOf(UIMessage.user("Generate an image"))
-        val chunk = MessageChunk(
-            id = "chunk-id",
-            model = "model-id",
-            choices = listOf(
-                UIMessageChoice(
-                    index = 0,
-                    delta = null,
-                    message = UIMessage(
-                        role = MessageRole.ASSISTANT,
-                        parts = listOf(
-                            UIMessagePart.Image(
-                                url = "data:image/jpeg;base64,JPEG_BASE64",
-                                metadata = buildJsonObject { put("mimeType", "image/jpeg") }
-                            )
-                        )
-                    ),
-                    finishReason = "stop"
-                )
-            )
+    fun `handleMessageChunk keeps separate images in complete responses and streaming deltas`() {
+        val images = Json.parseToJsonElement(
+            """{
+                "images": [{"type":"image_url","image_url":{"url":"data:image/jpeg;base64,YQ=="}}],
+                "multi_mod_content": [{"inlineData":{"data":"data:image/png;base64,Yg=="}}]
+            }"""
+        ).jsonObject
+        val expected = listOf(
+            UIMessagePart.Image("data:image/jpeg;base64,YQ==", buildJsonObject { put("mimeType", "image/jpeg") }),
+            UIMessagePart.Image("data:image/png;base64,Yg==", buildJsonObject { put("mimeType", "image/png") })
         )
+        val messages = listOf(UIMessage.user("Generate images"))
+        val response = invokeParseMessage(images, wrapImagesAsDataUri = true)
+        val complete = MessageChunk("id", "model", listOf(UIMessageChoice(0, null, response, "stop")))
+        assertEquals(expected, messages.handleMessageChunk(complete).last().parts)
 
-        val result = messages.handleMessageChunk(chunk)
-        val image = result.last().parts.single() as UIMessagePart.Image
-
-        assertEquals("data:image/jpeg;base64,JPEG_BASE64", image.url)
+        fun raw(data: String) = invokeParseMessage(
+            Json.parseToJsonElement("""{"multi_mod_content":[{"inline_data":{"data":"$data"}}]}""").jsonObject
+        )
+        val deltas = listOf(raw("YWJj"), raw("ZA=="), invokeParseMessage(images))
+        val streamed = deltas.fold(messages) { history, delta ->
+            history.handleMessageChunk(MessageChunk("id", "model", listOf(UIMessageChoice(0, delta, null, null))))
+        }
+        val png = buildJsonObject { put("mimeType", "image/png") }
+        val rawImages = listOf(
+            UIMessagePart.Image("data:image/png;base64,YWJj", png),
+            UIMessagePart.Image("data:image/png;base64,ZA==", png)
+        )
+        assertEquals(rawImages + expected, streamed.last().parts)
     }
 
     @Test

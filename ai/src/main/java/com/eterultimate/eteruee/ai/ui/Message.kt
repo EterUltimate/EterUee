@@ -57,32 +57,7 @@ data class UIMessage(
                         }
                     }
 
-                    is UIMessagePart.Image -> {
-                        val lastPart = acc.lastOrNull()
-                        if (lastPart is UIMessagePart.Image) {
-                            // Append to the last Image part (for streaming base64)
-                            acc.dropLast(1) + lastPart.copy(
-                                url = lastPart.url + deltaPart.url,
-                                metadata = deltaPart.metadata ?: lastPart.metadata
-                            )
-                        } else {
-                            // Create new Image part
-                            val mime = deltaPart.metadata
-                                ?.get("mimeType")
-                                ?.jsonPrimitive
-                                ?.contentOrNull
-                                ?: "image/png"
-                            val url = if (deltaPart.url.startsWith("data:", ignoreCase = true)) {
-                                deltaPart.url
-                            } else {
-                                "data:$mime;base64,${deltaPart.url}"
-                            }
-                            acc + UIMessagePart.Image(
-                                url = url,
-                                metadata = deltaPart.metadata,
-                            )
-                        }
-                    }
+                    is UIMessagePart.Image -> acc.appendImage(deltaPart)
 
                     is UIMessagePart.Reasoning -> {
                         // Skip empty reasoning deltas
@@ -223,6 +198,20 @@ data class UIMessage(
             parts = listOf(UIMessagePart.Text(prompt))
         )
     }
+}
+
+private fun List<UIMessagePart>.appendImage(image: UIMessagePart.Image): List<UIMessagePart> {
+    val part = if (image.url.isEmpty() || image.url.startsWith("data:", ignoreCase = true)) {
+        image
+    } else {
+        val mime = image.metadata?.get("mimeType")?.jsonPrimitive?.contentOrNull ?: "image/png"
+        image.copy(url = "data:$mime;base64,${image.url}")
+    }
+    val streamId = image.streamId?.takeIf { it.isNotBlank() } ?: return this + part
+    val index = indexOfLast { it is UIMessagePart.Image && it.streamId == streamId }
+    if (index < 0) return this + part
+    if (part.url.isEmpty()) return this
+    return toMutableList().apply { set(index, part) }
 }
 
 private fun String.stripInlineDataUrlsForSummary(): String =
@@ -375,10 +364,16 @@ fun List<UIMessagePart>.toSortedMessageParts(): List<UIMessagePart> {
     }
 }
 
-fun UIMessage.finishReasoning(): UIMessage {
+fun UIMessage.finishStreamingParts(): UIMessage {
     return copy(
-        parts = parts.map { part ->
+        parts = parts.mapNotNull { part ->
             when (part) {
+                is UIMessagePart.Image -> when {
+                    part.streamId == null -> part
+                    part.url.isEmpty() -> null
+                    else -> part.copy(streamId = null)
+                }
+
                 is UIMessagePart.Reasoning -> {
                     if (part.finishedAt == null) {
                         part.copy(
@@ -413,7 +408,7 @@ fun UIMessage.finishPendingTools(
     return copy(
         parts = updatedParts,
         finishedAt = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault())
-    ).finishReasoning()
+    ).finishStreamingParts()
 }
 
 /**

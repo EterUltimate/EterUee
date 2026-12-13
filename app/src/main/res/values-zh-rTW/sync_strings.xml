@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="chat_page_voice_retry">重試</string>
+  <string name="chat_page_compress_checkpoint_title">先前的訊息已壓縮為摘要</string>
+  <string name="chat_page_compress_checkpoint_hint">此線以上的訊息將不再傳送給模型；此摘要會取代它們。刪除摘要即可再次傳送完整歷史記錄。</string>
+  <string name="chat_page_compress_blocked_generating">請先停止生成，再壓縮上下文</string>
+  <string name="chat_page_compress_conversation_changed">對話在壓縮期間已變更。請再試一次。</string>
+  <string name="setting_display_page_enable_quote_highlight_title">引號內文字醒目顯示</string>
+  <string name="setting_display_page_enable_quote_highlight_desc">將引號內的文字以主題顏色標示，讓角色對話更突出</string>
+  <string name="chat_page_compress_nothing_to_compress">自上次摘要以來沒有可壓縮的新訊息</string>
+  <string name="chat_page_compress_handle_pending_tools">請先處理待完成的工具呼叫，再進行壓縮</string>
+  <string name="chat_page_compress_tool_call_response">模型嘗試呼叫工具，而非撰寫摘要。請再試一次。</string>
+  <string name="history_page_select">選取</string>
+  <string name="history_page_selected_count">已選取 %1$d 項</string>
+  <string name="history_page_exit_selection">退出選取</string>
+  <string name="history_page_delete_selected_text">已選取的 %1$d 個對話將會被刪除，此操作無法復原。</string>
+  <string name="chat_page_conversation_map">對話地圖</string>
+  <string name="setting_display_page_auto_compress_title">自動壓縮上下文</string>
+  <string name="setting_display_page_auto_compress_desc">回覆後，當上下文使用量超過設定比例時，自動將歷史記錄壓縮為摘要</string>
+  <string name="setting_display_page_auto_compress_threshold_title">觸發比例</string>
+  <string name="setting_display_page_auto_compress_threshold_desc">相對於聊天模型的上下文視窗</string>
+  <string name="error_title_auto_compress">自動壓縮失敗</string>
+  <string name="setting_display_page_split_assistant_bubble_title">依段落分割對話泡泡</string>
+  <string name="setting_display_page_split_assistant_bubble_desc">將助理回覆的每個段落分別顯示在各自的泡泡中</string>
+  <string name="setting_display_page_chat_scroll_mode_title">傳送後</string>
+  <string name="setting_display_page_chat_scroll_mode_desc">讓您的訊息保持在頂端，或隨回覆一起捲動</string>
+  <string name="setting_display_page_chat_scroll_mode_pin">釘選我的訊息</string>
+  <string name="setting_display_page_chat_scroll_mode_follow">跟隨回覆</string>
+  <string name="setting_display_page_chain_of_thought_style_title">思考與工具步驟樣式</string>
+  <string name="setting_display_page_chain_of_thought_style_text">文字</string>
+  <string name="setting_display_page_swipe_to_conversation_map_title">左滑進入對話地圖</string>
+  <string name="setting_display_page_swipe_to_conversation_map_desc">在聊天頁面向左滑動即可開啟對話地圖。關閉此功能可避免在捲動公式或程式碼時不小心開啟</string>
+  <string name="home_page_tab_conversations">聊天</string>
+  <string name="home_page_tab_assistants">助理</string>
+  <string name="home_page_replying">回覆中…</string>
+  <string name="home_page_empty_hint">輕觸右下角的按鈕，開始你的第一次對話</string>
+  <string name="home_page_detail_placeholder">選擇對話以開始</string>
+  <string name="home_page_choose_assistant">選擇助理</string>
+  <string name="profile_page_tools">工具</string>
+  <string name="setting_page_im_mode">IM 模式</string>
+  <string name="setting_page_im_mode_desc">在主畫面顯示所有對話，而不依助理分開顯示</string>
+  <string name="home_roleplay">角色扮演</string>
+</resources>

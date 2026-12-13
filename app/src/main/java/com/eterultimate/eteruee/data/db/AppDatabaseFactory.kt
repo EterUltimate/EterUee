@@ -1,6 +1,7 @@
 package com.eterultimate.eteruee.data.db
 
 import android.content.Context
+import com.eterultimate.eteruee.data.db.migrations.Migration_21_22
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.sqlite.SQLiteConnection
@@ -21,6 +22,7 @@ internal object AppDatabaseFactory {
             .setDriver(BundledSQLiteDriver())
             .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
             .addMigrations(Migration_6_7, Migration_11_12, Migration_13_14, Migration_14_15, Migration_15_16, MIGRATION_17_18)
+            .addMigrations(Migration_21_22)
             .addCallback(object : RoomDatabase.Callback() {
                 override fun onOpen(db: SupportSQLiteDatabase) {
                     MessageFtsSchema.ensure(db)

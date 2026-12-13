@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="chat_message_usage_total_input">อินพุตรวม</string>
+  <string name="chat_message_usage_total_cached">แคชรวม</string>
+  <string name="chat_message_usage_total_output">เอาต์พุตรวม</string>
+  <string name="chat_message_usage_speed">ความเร็ว</string>
+  <string name="chat_message_usage_duration">ระยะเวลา</string>
+  <string name="chat_message_usage_title">การใช้งาน</string>
+  <string name="chat_message_usage_steps">%1$d ขั้นตอน</string>
+  <string name="chat_message_usage_context_short">%1$s บริบท</string>
+  <string name="chat_message_usage_cached_short">(%1$s แคช)</string>
+  <string name="chat_message_usage_context">บริบท</string>
+  <string name="chat_message_usage_step_count">ขั้นตอน</string>
+  <string name="chat_message_usage_input">อินพุต</string>
+  <string name="chat_message_usage_cached">แคช</string>
+  <string name="chat_message_usage_output">เอาต์พุต</string>
+  <string name="chain_of_thought_summary_tools">เครื่องมือที่ใช้: %1$d</string>
+  <string name="chain_of_thought_summary_steps">ขั้นตอน: %1$d</string>
+  <string name="markdown_table_title">ตาราง</string>
+  <string name="download">ดาวน์โหลด</string>
+</resources>

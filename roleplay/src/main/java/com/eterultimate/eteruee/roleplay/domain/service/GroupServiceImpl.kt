@@ -10,6 +10,7 @@ import com.eterultimate.eteruee.roleplay.data.model.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import java.time.Instant
 import kotlin.uuid.Uuid
@@ -228,14 +229,7 @@ class GroupServiceImpl(
     
     override suspend fun getGroupChats(groupId: Uuid): List<ChatMetadata> {
         return withContext(Dispatchers.IO) {
-            // chatDao.getChatsByGroup 返回 Flow<List<ChatEntity>>
-            // 我们需要在 suspend 函数中获取一次值
-            var result: List<ChatMetadata> = emptyList()
-            chatDao.getChatsByGroup(groupId.toString()).collect { entities ->
-                result = entities.map { ChatEntity.toModel(it) }
-                return@collect // 只取第一次发射的值
-            }
-            result
+            chatDao.getChatsByGroup(groupId.toString()).first().map { ChatEntity.toModel(it) }
         }
     }
     

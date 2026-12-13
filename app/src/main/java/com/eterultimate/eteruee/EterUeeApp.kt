@@ -21,6 +21,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import com.eterultimate.eteruee.ai.util.ImageEncodeCache
 import com.eterultimate.eteruee.di.appModule
 import com.eterultimate.eteruee.di.dataSourceModule
 import com.eterultimate.eteruee.di.repositoryModule
@@ -76,6 +77,9 @@ class EterUeeApp : Application() {
         // set cursor window size to 32MB
         DatabaseUtil.setCursorWindowSize(32 * 1024 * 1024)
 
+        // 历史图片编码结果磁盘缓存（rikkahub#2292）
+        ImageEncodeCache.init(File(cacheDir, "encoded_images"))
+
         // install crash handler
         CrashHandler.install(this)
 
@@ -87,9 +91,18 @@ class EterUeeApp : Application() {
     private fun runDeferredStartupTasks() {
         val appScope = get<AppScope>()
         appScope.launch(Dispatchers.IO) {
+            com.eterultimate.eteruee.data.remote.ModelsDevUpdater(
+                context = this@EterUeeApp, client = get<okhttp3.OkHttpClient>(),
+            ).start()
+        }
+        appScope.launch(Dispatchers.IO) {
             delay(DEFERRED_STARTUP_DELAY_MS)
             launch { deleteTempFiles() }
             launch { syncManagedFiles() }
+            launch {
+                val repository = get<com.eterultimate.eteruee.data.repository.ConversationRepository>()
+                get<com.eterultimate.eteruee.data.files.ChatDraftStore>().pruneUnsaved(repository::existsConversationById)
+            }
             launch { incrementLaunchCount() }
         }
         appScope.launch {

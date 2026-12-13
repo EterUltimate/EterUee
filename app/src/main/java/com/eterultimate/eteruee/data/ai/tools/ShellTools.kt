@@ -1,6 +1,9 @@
 package com.eterultimate.eteruee.data.ai.tools
 
 import android.content.Context
+import com.eterultimate.eteruee.service.BackgroundShellManager
+import com.eterultimate.eteruee.workspace.WorkspaceStorageMounts
+import kotlinx.serialization.json.booleanOrNull
 import com.eterultimate.eteruee.ai.core.InputSchema
 import com.eterultimate.eteruee.ai.core.Tool
 import com.eterultimate.eteruee.ai.ui.UIMessagePart
@@ -20,6 +23,7 @@ object ShellTools {
     fun createShellExecuteTool(
         context: Context,
         linuxEnvironmentManager: LinuxEnvironmentManager,
+        conversationId: String? = null,
     ): Tool = Tool(
         name = "shell_execute",
         description = """
@@ -30,6 +34,10 @@ object ShellTools {
             Returns stdout, stderr, exit code, shell path, and working directory.
             Use for local file operations, system info, and app-scoped automation.
         """.trimIndent().replace("\n", " "),
+        systemPrompt = { _, _ ->
+            WorkspaceStorageMounts.activePaths(context).takeIf { it.isNotEmpty() }
+                ?.joinToString(prefix = "User-selected shared storage paths mounted in Linux: ").orEmpty()
+        },
         parameters = {
             InputSchema.Obj(
                 properties = buildJsonObject {
@@ -37,6 +45,16 @@ object ShellTools {
                         put("type", "string")
                         put("description", "The shell command to execute")
                     })
+                    put("description", buildJsonObject {
+                        put("type", "string")
+                        put("description", "Briefly explain what this command does in the user's language")
+                    })
+                    if (conversationId != null) {
+                        put("run_in_background", buildJsonObject {
+                            put("type", "boolean")
+                            put("description", "Run until completion or explicit stop. Ignores timeout. Use workspace_shell_output to read and workspace_shell_kill to stop.")
+                        })
+                    }
                     put("workingDir", buildJsonObject {
                         put("type", "string")
                         put("description", "Working directory for the command. Default: EterUee workspace sandbox.")
@@ -88,7 +106,20 @@ object ShellTools {
                 error("environment must be one of: auto, linux, android")
             }
 
+            val background = jsonObject["run_in_background"]?.jsonPrimitive?.booleanOrNull == true
             when {
+                background && conversationId != null && (environment != "linux" || linuxStatus.canExecuteLinux) -> {
+                    val description = jsonObject["description"]?.jsonPrimitive?.contentOrNull.orEmpty().trim().take(160)
+                    val task = BackgroundShellManager.start(context, conversationId, command, description) { output ->
+                        if (environment != "android" && linuxStatus.canExecuteLinux) {
+                            linuxEnvironmentManager.execute(distribution, command, workingDir, stdin, timeout, output)
+                                .also { if (it.fallback) output(it.stderr) }.exitCode
+                        } else {
+                            LocalShellRunner.execute(context, command, workingDir, stdin, timeout, output).exitCode
+                        }
+                    }
+                    listOf(UIMessagePart.Text(task.toString()))
+                }
                 environment != "android" && linuxStatus.canExecuteLinux -> {
                     val result = linuxEnvironmentManager.execute(
                         distribution = distribution,
@@ -105,7 +136,7 @@ object ShellTools {
                 }
 
                 else -> {
-                    val result = LocalShellRunner.executeBlocking(
+                    val result = LocalShellRunner.execute(
                         context = context,
                         command = command,
                         workingDir = workingDir,
@@ -128,6 +159,36 @@ object ShellTools {
             }
         }
     )
+
+    fun backgroundTools(conversationId: String): List<Tool> = listOf(false, true).map { stop ->
+        Tool(
+            name = if (stop) "workspace_shell_kill" else "workspace_shell_output",
+            description = if (stop) "Stop a background command started by shell_execute."
+                else "Read combined stdout and stderr since the previous read, task status and exit code.",
+            parameters = {
+                InputSchema.Obj(
+                    properties = buildJsonObject {
+                        put("task_id", buildJsonObject {
+                            put("type", "string")
+                            put("description", "Task id returned by shell_execute")
+                        })
+                        if (!stop) put("wait", buildJsonObject {
+                            put("type", "integer")
+                            put("description", "Wait up to this many seconds for completion, 0 to 600 (default 0)")
+                        })
+                    },
+                    required = listOf("task_id"),
+                )
+            },
+            needsApproval = stop,
+            execute = {
+                val id = it.jsonObject["task_id"]?.jsonPrimitive?.contentOrNull ?: error("task_id is required")
+                val result = if (stop) BackgroundShellManager.kill(conversationId, id)
+                else BackgroundShellManager.readOutput(conversationId, id, it.jsonObject["wait"]?.jsonPrimitive?.intOrNull ?: 0)
+                listOf(UIMessagePart.Text(result.toString()))
+            },
+        )
+    }
 
     fun createLinuxEnvironmentTool(
         linuxEnvironmentManager: LinuxEnvironmentManager,

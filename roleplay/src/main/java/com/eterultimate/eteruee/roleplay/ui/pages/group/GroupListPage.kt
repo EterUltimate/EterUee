@@ -1,5 +1,9 @@
 package com.eterultimate.eteruee.roleplay.ui.pages.group
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.material.icons.filled.Upload
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -28,12 +32,26 @@ fun GroupListPage(
     viewModel: GroupListViewModel = koinViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val context = LocalContext.current
+    val importGroup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) viewModel.importGroup(context, uri)
+    }
+    uiState.errorMessage?.let { error ->
+        AlertDialog(
+            onDismissRequest = viewModel::clearError,
+            text = { Text(error) },
+            confirmButton = { TextButton(onClick = viewModel::clearError) { Text("关闭") } }
+        )
+    }
     
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text("群组") },
                 actions = {
+                    IconButton(onClick = { importGroup.launch(arrayOf("application/json", "text/plain")) }) {
+                        Icon(Icons.Default.Upload, contentDescription = "导入酒馆群组")
+                    }
                     IconButton(onClick = onCreateGroup) {
                         Icon(Icons.Default.Add, contentDescription = "创建群组")
                     }

@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="permission_notification_card_desc">允许通知，以便在通知栏查看 AI 生成、Web 服务器等后台任务的进度</string>
+  <string name="setting_page_preferences_notification_battery_optimization">忽略电池优化</string>
+  <string name="setting_page_preferences_notification_battery_optimization_on">已允许。后台生成被系统中断的可能性更低</string>
+  <string name="setting_page_preferences_notification_battery_optimization_off">未允许。系统可能会为节省电量而停止后台生成</string>
+  <string name="chat_page_select_messages_to_export">选择要导出的消息</string>
+  <string name="chat_page_clear_selection">清除选择</string>
+  <string name="chat_page_select_all">全选</string>
+  <string name="chat_page_open_conversation_list">对话列表</string>
+  <string name="chat_page_new_conversation">新建对话</string>
+  <string name="clear">清除</string>
+  <string name="compress_context_decrease">减少</string>
+  <string name="compress_context_increase">增加</string>
+  <string name="conversation_list_generating">生成中</string>
+  <string name="chat_message_previous_branch">上一个分支</string>
+  <string name="chat_message_next_branch">下一个分支</string>
+  <string name="error_card_copy_message">复制错误消息</string>
+  <string name="conversation_list_pinned">已置顶</string>
+  <string name="media_creation_page_new_session">新会话</string>
+  <string name="media_creation_page_add_reference_image">添加参考图片</string>
+  <string name="media_creation_page_copy_prompt">复制提示词</string>
+  <string name="setting_provider_page_remove_provider_override">移除提供商重写</string>
+  <string name="refresh">刷新</string>
+  <string name="webview_page_forward">前进</string>
+  <string name="select_toggle_options">显示选项</string>
+  <string name="permission_local_network_card_desc">连接局域网内的自建服务，以及让其他设备访问 Web 服务器时需要此权限</string>
+</resources>

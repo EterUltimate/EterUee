@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="assistant_page_local_tools_phone_use_title">Phone Use</string>
+  <string name="assistant_page_local_tools_phone_use_desc">Allow the assistant to read and control other apps. Each task needs your approval and a floating Stop button.</string>
+  <string name="phone_use_confirm_task">Allow %1$s to control this phone for this task? The selected model may receive screen text, screenshots and app names. The assistant can open apps, tap, swipe and type. Tap the floating Stop button to end the task.</string>
+  <string name="phone_use_allow_task">Allow this task</string>
+  <string name="phone_use_stop">Stop · %1$s</string>
+  <string name="assistant_page_local_tools_phone_use_service_off">The accessibility service is off. Turn this switch off and on again to open the settings. If the system greys the option out, allow restricted settings for this app in App info first.</string>
+  <string name="assistant_page_local_tools_phone_use_enable_service">Turn on \"EterUee Phone Use\" in the accessibility settings</string>
+  <string name="assistant_page_local_tools_phone_use_service_stopped">The system has stopped the accessibility service, although the system settings still show it as on (some phones do this after the app is swiped away from recent apps). Turn this switch off and on again to open the settings, then turn \"EterUee Phone Use\" off and on there. Locking EterUee in recent apps and allowing auto-start keeps it from happening again.</string>
+  <string name="assistant_page_local_tools_phone_use_restart_service">Turn \"EterUee Phone Use\" off and on again in the accessibility settings</string>
+  <string name="assistant_page_local_tools_phone_use_floating_window_required">Allow EterUee to display the Stop button over other apps, then return here to enable Phone Use.</string>
+  <string name="phone_use_accessibility_description">Lets the AI assistant read the screen and perform taps, swipes and text input for you when you enable the Phone Use tool. Nothing is done unless the assistant is running a task you asked for.</string>
+  <string name="chat_message_tool_phone_use_observe">Read screen</string>
+  <string name="chat_message_tool_phone_use_screenshot">Take screenshot</string>
+  <string name="chat_message_tool_phone_use_tap">Tap</string>
+  <string name="chat_message_tool_phone_use_tap_target">Tap %1$s</string>
+  <string name="chat_message_tool_phone_use_long_press">Long press</string>
+  <string name="chat_message_tool_phone_use_long_press_target">Long press %1$s</string>
+  <string name="chat_message_tool_phone_use_swipe">Swipe</string>
+  <string name="chat_message_tool_phone_use_swipe_path">Swipe %1$s → %2$s</string>
+  <string name="chat_message_tool_phone_use_scroll_up">Scroll up</string>
+  <string name="chat_message_tool_phone_use_scroll_down">Scroll down</string>
+  <string name="chat_message_tool_phone_use_scroll_left">Scroll left</string>
+  <string name="chat_message_tool_phone_use_scroll_right">Scroll right</string>
+  <string name="chat_message_tool_phone_use_type">Type text</string>
+  <string name="chat_message_tool_phone_use_type_text">Enter text: %1$s</string>
+  <string name="chat_message_tool_phone_use_press_back">Press Back</string>
+  <string name="chat_message_tool_phone_use_press_home">Go to home screen</string>
+  <string name="chat_message_tool_phone_use_press_recents">Open recent apps</string>
+  <string name="chat_message_tool_phone_use_press_notifications">Open notifications</string>
+  <string name="chat_message_tool_phone_use_press_enter">Press Enter</string>
+  <string name="chat_message_tool_phone_use_open_app">Open app</string>
+  <string name="chat_message_tool_phone_use_open_app_name">Open app: %1$s</string>
+  <string name="chat_message_tool_phone_use_list_apps">List apps</string>
+  <string name="chat_message_tool_phone_use_wait">Wait %1$s seconds</string>
+  <bool name="phone_use_supported">false</bool>
+  <string name="phone_use_accessibility_label" translatable="false">EterUee Phone Use</string>
+</resources>

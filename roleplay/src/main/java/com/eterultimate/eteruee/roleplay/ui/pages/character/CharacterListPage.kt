@@ -9,6 +9,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
@@ -38,6 +39,7 @@ import org.koin.androidx.compose.koinViewModel
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CharacterListPage(
+    onOpenChat: (com.eterultimate.eteruee.roleplay.data.model.ChatMetadata) -> Unit,
     onCharacterClick: (Character) -> Unit,
     onCreateCharacter: () -> Unit,
     viewModel: CharacterListViewModel = koinViewModel()
@@ -55,6 +57,38 @@ fun CharacterListPage(
     var isSearching by remember { mutableStateOf(false) }
     var showSortMenu by remember { mutableStateOf(false) }
     var showImportMenu by remember { mutableStateOf(false) }
+    var showLinkImport by remember { mutableStateOf(false) }
+    if (showLinkImport) {
+        var link by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showLinkImport = false },
+            title = { Text("从链接或 ID 导入") },
+            text = {
+                OutlinedTextField(
+                    value = link,
+                    onValueChange = { link = it },
+                    label = { Text("角色卡或世界书") },
+                    supportingText = { Text("支持 Chub、RisuRealm、Pygmalion、AICharacterCards 和 Botbooru") }
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = link.isNotBlank() && !uiState.isImporting,
+                    onClick = { showLinkImport = false; viewModel.importLink(link) }
+                ) { Text("导入") }
+            },
+            dismissButton = { TextButton(onClick = { showLinkImport = false }) { Text("取消") } }
+        )
+    }
+    uiState.confirmOrigin?.let { origin ->
+        AlertDialog(
+            onDismissRequest = { viewModel.allowOrigin(false) },
+            title = { Text("确认下载来源") },
+            text = { Text("这次导入需要从 $origin 下载文件。是否允许？") },
+            confirmButton = { TextButton(onClick = { viewModel.allowOrigin(true) }) { Text("仅允许这次") } },
+            dismissButton = { TextButton(onClick = { viewModel.allowOrigin(false) }) { Text("取消") } }
+        )
+    }
     val pngImportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
@@ -174,6 +208,14 @@ fun CharacterListPage(
                                 expanded = showImportMenu,
                                 onDismissRequest = { showImportMenu = false }
                             ) {
+                                DropdownMenuItem(
+                                    text = { Text("从链接或 ID 导入") },
+                                    enabled = !uiState.isImporting,
+                                    onClick = {
+                                        showImportMenu = false
+                                        showLinkImport = true
+                                    }
+                                )
                                 DropdownMenuItem(
                                     text = { Text("导入 PNG 角色卡") },
                                     onClick = {
@@ -311,6 +353,7 @@ fun CharacterListPage(
                                     onCharacterClick(character) 
                                 }
                             },
+                            onChatClick = { viewModel.openChat(character, onOpenChat) },
                             onFavoriteClick = { viewModel.toggleFavorite(character.id) },
                             onDeleteClick = { viewModel.deleteCharacter(character.id) },
                             isSelected = selectedIds.contains(character.id),
@@ -360,6 +403,7 @@ fun CharacterListPage(
                                             onCharacterClick(character)
                                         }
                                     },
+                                    onChatClick = { viewModel.openChat(character, onOpenChat) },
                                     onFavoriteClick = { viewModel.toggleFavorite(character.id) },
                                     onDeleteClick = { viewModel.deleteCharacter(character.id) },
                                     isSelected = selectedIds.contains(character.id),
@@ -381,6 +425,7 @@ fun CharacterListPage(
 fun CharacterCard(
     character: Character,
     onClick: () -> Unit,
+    onChatClick: () -> Unit,
     onFavoriteClick: () -> Unit,
     onDeleteClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -410,7 +455,13 @@ fun CharacterCard(
             
             // 头像
             AsyncImage(
-                model = character.avatarUrl,
+                model = remember(character.avatarUrl, character.updatedAt) {
+                    character.avatarUrl?.let { path ->
+                        val file = java.io.File(path)
+                        val preview = java.io.File(file.parentFile, "thumbnail.jpg")
+                        if (file.name == "avatar.png" && preview.isFile) preview else path
+                    }
+                },
                 contentDescription = character.name,
                 modifier = Modifier
                     .size(64.dp)
@@ -449,6 +500,11 @@ fun CharacterCard(
             }
             
             // 操作按钮
+            if (!isMultiSelectMode) {
+                IconButton(onClick = onChatClick) {
+                    Icon(Icons.Default.Chat, contentDescription = "打开最近对话")
+                }
+            }
             IconButton(onClick = onFavoriteClick) {
                 Icon(
                     imageVector = if (character.favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,

@@ -13,9 +13,16 @@ import androidx.lifecycle.ProcessLifecycleOwner
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+import com.eterultimate.eteruee.data.ai.prompts.buildCompressPrompt
+import com.eterultimate.eteruee.data.model.canAutoCompress
+import com.eterultimate.eteruee.data.model.insertContextCheckpoint
+import com.eterultimate.eteruee.data.model.activeContext
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.job
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.Flow
@@ -79,7 +86,6 @@ import com.eterultimate.eteruee.data.datastore.findModelById
 import com.eterultimate.eteruee.data.datastore.findProvider
 import com.eterultimate.eteruee.data.datastore.getAssistantById
 import com.eterultimate.eteruee.data.datastore.getCurrentAssistant
-import com.eterultimate.eteruee.data.datastore.getCurrentChatModel
 import com.eterultimate.eteruee.data.files.FilesManager
 import com.eterultimate.eteruee.data.model.Assistant
 import com.eterultimate.eteruee.data.model.Conversation
@@ -279,13 +285,11 @@ class ChatService(
     private fun launchWithConversationReference(
         conversationId: Uuid,
         block: suspend () -> Unit
-    ): Job = appScope.launch {
-        addConversationReference(conversationId)
-        try {
-            block()
-        } finally {
-            removeConversationReference(conversationId)
-        }
+    ) {
+        val session = sessions[conversationId] ?: return
+        session.trackMetadata(appScope.launch(start = CoroutineStart.LAZY) {
+            session.withRefSuspend { block() }
+        })
     }
 
     // ---- 对话状态访问 ----
@@ -323,28 +327,44 @@ class ChatService(
 
     // ---- 初始化对话 ----
 
-    suspend fun initializeConversation(conversationId: Uuid) {
-        getOrCreateSession(conversationId) // 确保 session 存在
-        val conversation = conversationRepo.getConversationById(conversationId)
-        if (conversation != null) {
-            updateConversation(conversationId, conversation)
-            settingsStore.updateAssistant(conversation.assistantId)
-        } else {
-            // 新建对话, 并添加预设消息
-            val currentSettings = settingsStore.settingsFlowRaw.first()
-            val assistant = currentSettings.getCurrentAssistant()
-            val newConversation = Conversation.ofId(
-                id = conversationId,
-                assistantId = assistant.id,
-                newConversation = true
-            ).updateCurrentMessages(assistant.presetMessages)
-            updateConversation(conversationId, newConversation)
+    suspend fun initializeConversation(
+        conversationId: Uuid,
+        assistantId: Uuid? = null,
+        selectAssistant: Boolean = false,
+    ) = withKeyMutex(conversationId) {
+        val session = getOrCreateSession(conversationId)
+        session.withRefSuspend {
+            if (!session.initialized) {
+                val conversation = conversationRepo.getConversationById(conversationId) ?: run {
+                    val settings = settingsStore.settingsFlowRaw.first()
+                    val assistant = if (assistantId == null) settings.getCurrentAssistant()
+                        else checkNotNull(settings.getAssistantById(assistantId)) { "Assistant not found" }
+                    Conversation.ofId(
+                        id = conversationId,
+                        assistantId = assistant.id,
+                        newConversation = true
+                    ).updateCurrentMessages(assistant.presetMessages)
+                }
+                // Publish once. Reopening a live conversation must not discard its streaming tail.
+                session.state.value = conversation
+                session.initialized = true
+            }
+            if (selectAssistant) {
+                val id = session.state.value.assistantId
+                val settings = settingsStore.settingsFlowRaw.first()
+                if (id != settings.assistantId && settings.getAssistantById(id) != null) settingsStore.updateAssistant(id)
+            }
         }
     }
 
     // ---- 发送消息 ----
 
-    fun sendMessage(conversationId: Uuid, content: List<UIMessagePart>, answer: Boolean = true) {
+    fun sendMessage(
+        conversationId: Uuid,
+        content: List<UIMessagePart>,
+        answer: Boolean = true,
+        onSaved: (() -> Unit)? = null,
+    ) {
         if (content.isEmptyInputMessage()) return
 
         val session = getOrCreateSession(conversationId)
@@ -353,13 +373,14 @@ class ChatService(
 
         val job = appScope.launch {
             try {
-                runCatching { previousJob?.join() }
+                previousJob?.join()
+                if (!session.initialized) initializeConversation(conversationId)
+                session.cancelMetadata()
                 finishInterruptedPendingTools(conversationId)
 
                 val currentConversation = session.state.value
                 val settings = settingsStore.settingsFlow.first()
-                val assistant = settings.getAssistantById(currentConversation.assistantId)
-                    ?: settings.getCurrentAssistant()
+                val assistant = checkNotNull(settings.getAssistantById(currentConversation.assistantId)) { "Assistant not found" }
                 val processedContent = preprocessUserInputParts(content, assistant)
 
                 // 添加消息到列表
@@ -370,6 +391,7 @@ class ChatService(
                     ).toMessageNode(),
                 )
                 saveConversation(conversationId, newConversation)
+                onSaved?.invoke()
 
                 // 开始补全
                 if (answer) {
@@ -411,15 +433,19 @@ class ChatService(
         regenerateAssistantMsg: Boolean = true
     ) {
         val session = getOrCreateSession(conversationId)
-        session.getJob()?.cancel()
+        val previous = session.getJob()
+        previous?.cancel()
 
         val job = appScope.launch {
             try {
+                previous?.join()
+                session.cancelMetadata()
                 val conversation = session.state.value
+                if (conversation.getMessageNodeByMessageId(message.id) == null) return@launch
 
                 if (message.role == MessageRole.USER) {
                     // 如果是用户消息，则截止到当前消息
-                    val node = conversation.getMessageNodeByMessage(message)
+                    val node = conversation.getMessageNodeByMessageId(message.id) ?: return@launch
                     val indexAt = conversation.messageNodes.indexOf(node)
                     val newConversation = conversation.copy(
                         messageNodes = conversation.messageNodes.subList(0, indexAt + 1)
@@ -428,7 +454,7 @@ class ChatService(
                     handleMessageComplete(conversationId)
                 } else {
                     if (regenerateAssistantMsg) {
-                        val node = conversation.getMessageNodeByMessage(message)
+                        val node = conversation.getMessageNodeByMessageId(message.id) ?: return@launch
                         val nodeIndex = conversation.messageNodes.indexOf(node)
                         handleMessageComplete(conversationId, messageRange = 0..<nodeIndex)
                     } else {
@@ -523,8 +549,7 @@ class ChatService(
     ) {
         val settings = settingsStore.settingsFlow.first()
         val initialConversation = getConversationFlow(conversationId).value
-        val assistant = settings.getAssistantById(initialConversation.assistantId)
-            ?: settings.getCurrentAssistant()
+        val assistant = checkNotNull(settings.getAssistantById(initialConversation.assistantId)) { "Assistant not found" }
         val model = settings.findModelById(assistant.chatModelId ?: settings.chatModelId) ?: return
 
         val senderName = if (assistant.useAssistantAvatar) {
@@ -533,8 +558,25 @@ class ChatService(
             model.displayName
         }
 
-        runCatching {
+        var compressed = false
+        val display = settings.displaySetting
+        suspend fun tryCompress(midTurn: Boolean): List<UIMessage>? {
+            if (compressed || messageRange != null || !display.enableAutoCompress) return null
+            val session = getOrCreateSession(conversationId)
+            val current = session.state.value
+            if (!current.canAutoCompress(model.contextLength, display.autoCompressThreshold)) return null
+            compressed = true
+            return try {
+                insertSummary(session, current, "", 2000, 0, model, midTurn).currentMessages
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                addError(e, conversationId, title = context.getString(R.string.error_title_auto_compress))
+                null
+            }
+        }
 
+        runCatching {
             // reset suggestions
             updateConversation(conversationId, initialConversation.copy(chatSuggestions = emptyList()))
 
@@ -555,7 +597,10 @@ class ChatService(
 
             // start generating
             val session = getOrCreateSession(conversationId)
+            var receivedChunk = false
+            var lastSaved = System.nanoTime()
             generationHandler.generateText(
+                checkpointTools = true,
                 settings = settings,
                 model = model,
                 processingStatus = session.processingStatus,
@@ -585,7 +630,12 @@ class ChatService(
                     if (assistant.enableWebSearch) {
                         addAll(createSearchTools(settings))
                     }
-                    addAll(localTools.getTools(assistant.localTools))
+                    addAll(
+                        localTools.getTools(
+                            assistant.localTools, assistant, currentCoroutineContext().job,
+                            conversationId = conversationId.toString()
+                        )
+                    )
                     if (assistant.enableRecentChatsReference) {
                         addAll(createConversationTools(conversationRepo, assistant.id))
                     }
@@ -632,7 +682,7 @@ class ChatService(
                         )
                     }
                 },
-            ).onCompletion {
+            ).onCompletion { cause ->
                 // 取消 Live Update 通知
                 cancelLiveUpdateNotification(conversationId)
 
@@ -645,8 +695,22 @@ class ChatService(
                 )
                 updateConversation(conversationId, updatedConversation)
 
+                // A cancelled stream never reaches the normal final save. Persist only a captured
+                // tail, without recreating a deleted conversation or starting title generation.
+                if (receivedChunk && cause != null && cause !is OutOfMemoryError) {
+                    withContext(NonCancellable) {
+                        try {
+                            if (sessions[conversationId] === session && conversationRepo.existsConversationById(conversationId)) {
+                                conversationRepo.updateConversation(updatedConversation)
+                            }
+                        } catch (saveError: Exception) {
+                            addError(saveError, conversationId, title = context.getString(R.string.error_title_operation))
+                        }
+                    }
+                }
+
                 // Show notification if app is not in foreground
-                if (!isForeground.value && settings.displaySetting.enableNotificationOnMessageGeneration) {
+                if (cause == null && !isForeground.value && settings.displaySetting.enableNotificationOnMessageGeneration) {
                     sendGenerationDoneNotification(conversationId, senderName)
                 }
             }.collect { chunk ->
@@ -655,6 +719,13 @@ class ChatService(
                         val updatedConversation = getConversationFlow(conversationId).value
                             .updateCurrentMessages(chunk.messages)
                         updateConversation(conversationId, updatedConversation)
+                        receivedChunk = true
+                        if (chunk.afterTools != null || System.nanoTime() - lastSaved >= 30_000_000_000L) {
+                            // Flush the complete tool result before starting another provider request.
+                            saveConversation(conversationId, updatedConversation)
+                            lastSaved = System.nanoTime()
+                        }
+                        chunk.afterTools?.complete(tryCompress(midTurn = true))
 
                         // 如果应用不在前台，发送 Live Update 通知
                         if (!isForeground.value && settings.displaySetting.enableNotificationOnMessageGeneration && settings.displaySetting.enableLiveUpdateNotification) {
@@ -667,6 +738,15 @@ class ChatService(
             // 取消 Live Update 通知
             cancelLiveUpdateNotification(conversationId)
 
+            if (it is OutOfMemoryError) {
+                Log.e(TAG, "Not enough memory while preparing the generation request", it)
+                addError(
+                    IllegalStateException(context.getString(R.string.chat_request_out_of_memory), it),
+                    conversationId,
+                    title = context.getString(R.string.error_title_generation)
+                )
+                return@onFailure
+            }
             it.printStackTrace()
             addError(it, conversationId, title = context.getString(R.string.error_title_generation))
             Logging.log(TAG, "handleMessageComplete: $it")
@@ -674,6 +754,7 @@ class ChatService(
         }.onSuccess {
             val finalConversation = getConversationFlow(conversationId).value
             saveConversation(conversationId, finalConversation)
+            tryCompress(midTurn = false)
 
             launchWithConversationReference(conversationId) {
                 generateTitle(conversationId, finalConversation)
@@ -797,12 +878,12 @@ class ChatService(
                 params = backgroundTextGenerationParams(model, conversationId),
             )
 
-            // 生成完，conversation可能不是最新了，因此需要重新获取
-            conversationRepo.getConversationById(conversation.id)?.let {
-                saveConversation(
-                    conversationId,
-                    it.copy(title = result.choices[0].message?.toText()?.trim() ?: "")
-                )
+            val title = result.choices.firstOrNull()?.message?.toText()?.trim().orEmpty()
+            currentCoroutineContext().ensureActive()
+            if (title.isNotBlank() && conversationRepo.updateGeneratedTitle(conversation, title)) {
+                sessions[conversationId]?.state?.update { current ->
+                    if (current.title == conversation.title) current.copy(title = title) else current
+                }
             }
         }.onFailure {
             it.printStackTrace()
@@ -823,13 +904,6 @@ class ChatService(
             val model = settings.findModelById(settings.suggestionModelId) ?: return
             val provider = model.findProvider(settings.providers) ?: return
 
-            sessions[conversationId]?.let { session ->
-                updateConversation(
-                    conversationId,
-                    session.state.value.copy(chatSuggestions = emptyList())
-                )
-            }
-
             val providerHandler = providerManager.getProviderByType(provider)
             val result = providerHandler.generateText(
                 providerSetting = provider,
@@ -847,17 +921,13 @@ class ChatService(
                 result.choices[0].message?.toText()?.split("\n")?.map { it.trim() }
                     ?.filter { it.isNotBlank() } ?: emptyList()
 
-            val latestConversation = conversationRepo.getConversationById(conversationId)
-                ?: sessions[conversationId]?.state?.value
-                ?: conversation
-            saveConversation(
-                conversationId,
-                latestConversation.copy(
-                    chatSuggestions = suggestions.take(
-                        10
-                    )
-                )
-            )
+            val trimmed = suggestions.take(10)
+            currentCoroutineContext().ensureActive()
+            if (conversationRepo.updateGeneratedSuggestions(conversation, trimmed)) {
+                sessions[conversationId]?.state?.update { current ->
+                    if (current.updateAt == conversation.updateAt) current.copy(chatSuggestions = trimmed) else current
+                }
+            }
         }.onFailure {
             it.printStackTrace()
         }
@@ -865,87 +935,101 @@ class ChatService(
 
     // ---- 压缩对话历史 ----
 
-    suspend fun compressConversation(
+    fun compressConversation(
         conversationId: Uuid,
+        additionalPrompt: String,
+        targetTokens: Int,
+        keepRecentMessages: Int,
+    ): Job {
+        val session = getOrCreateSession(conversationId)
+        synchronized(session) {
+            if (session.getJob() != null) {
+                addError(
+                    IllegalStateException(context.getString(R.string.chat_page_compress_blocked_generating)),
+                    conversationId, title = context.getString(R.string.error_title_compress_conversation)
+                )
+                return Job().apply { complete() }
+            }
+            val job = appScope.launch(start = CoroutineStart.LAZY) {
+                try {
+                    insertSummary(session, session.state.value, additionalPrompt, targetTokens, keepRecentMessages)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    addError(e, conversationId, title = context.getString(R.string.error_title_compress_conversation))
+                }
+            }
+            session.setJob(job)
+            return job
+        }
+    }
+
+    private suspend fun insertSummary(
+        session: ConversationSession,
         conversation: Conversation,
         additionalPrompt: String,
         targetTokens: Int,
-        keepRecentMessages: Int = 32
-    ): Result<Unit> = runCatching {
+        keepRecentMessages: Int,
+        autoModel: Model? = null,
+        midTurn: Boolean = false,
+    ): Conversation {
+        val nodes = conversation.messageNodes
+        val end = nodes.size - keepRecentMessages.coerceAtLeast(0)
+        val start = nodes.indexOfLast { it.currentMessage.isContextCheckpoint } + 1
+        check(end > start) {
+            context.getString(if (keepRecentMessages > 0) R.string.chat_page_compress_not_enough_messages
+                else R.string.chat_page_compress_nothing_to_compress)
+        }
+        check(nodes.subList(start, end).none { node ->
+            node.currentMessage.getTools().any { it.isPending || it.canResumeExecution }
+        }) { context.getString(R.string.chat_page_compress_handle_pending_tools) }
+
         val settings = settingsStore.settingsFlow.first()
-        val model = settings.findModelById(settings.compressModelId)
-            ?: settings.getCurrentChatModel()
-            ?: throw IllegalStateException("No model available for compression")
-        val provider = model.findProvider(settings.providers)
-            ?: throw IllegalStateException("Provider not found")
-
+        val assistant = checkNotNull(settings.getAssistantById(conversation.assistantId)) { "Assistant not found" }
+        val model = autoModel ?: settings.findModelById(settings.compressModelId)
+            ?: settings.findModelById(assistant.chatModelId ?: settings.chatModelId)
+            ?: error("No model available for compression")
+        val provider = model.findProvider(settings.providers) ?: error("Provider not found")
         val providerHandler = providerManager.getProviderByType(provider)
-
-        val maxMessagesPerChunk = 256
-        val allMessages = conversation.currentMessages
-
-        // Split messages into those to compress and those to keep
-        val messagesToCompress: List<UIMessage>
-        val messagesToKeep: List<UIMessage>
-
-        if (keepRecentMessages > 0 && allMessages.size > keepRecentMessages) {
-            messagesToCompress = allMessages.dropLast(keepRecentMessages)
-            messagesToKeep = allMessages.takeLast(keepRecentMessages)
-        } else if (keepRecentMessages > 0) {
-            // Not enough messages to compress while keeping recent ones
-            throw IllegalStateException(context.getString(R.string.chat_page_compress_not_enough_messages))
-        } else {
-            messagesToCompress = allMessages
-            messagesToKeep = emptyList()
+        val status = session.processingStatus.value
+        session.processingStatus.value = context.getString(R.string.chat_page_compressing)
+        try {
+            val summary = withContext(Dispatchers.IO) {
+                val history = conversation.currentMessages.take(end).activeContext()
+                val locale = Locale.getDefault().displayName
+                val messages = if (autoModel != null) {
+                    history + UIMessage.user(buildCompressPrompt(additionalPrompt, locale, midTurn))
+                } else {
+                    // Retain EterUee's user-selected compression model and prompt for manual runs.
+                    val prompt = settings.compressPrompt.applyPlaceholders(
+                        "content" to history.joinToString("\n\n") { it.summaryAsText() },
+                        "target_tokens" to targetTokens.toString(),
+                        "additional_context" to additionalPrompt,
+                        "locale" to locale,
+                    )
+                    listOf(UIMessage.user(prompt))
+                }
+                val response = providerHandler.generateText(
+                    providerSetting = provider,
+                    messages = messages,
+                    params = backgroundTextGenerationParams(model, session.id),
+                ).choices.firstOrNull()?.message
+                check(response != null && response.getTools().isEmpty()) {
+                    context.getString(R.string.chat_page_compress_tool_call_response)
+                }
+                response.toText().trim().ifEmpty { error("Empty compression summary") }
+            }
+            currentCoroutineContext().ensureActive()
+            val latest = session.state.value
+            check(latest.messageNodes == nodes) { context.getString(R.string.chat_page_compress_conversation_changed) }
+            val updated = latest.insertContextCheckpoint(nodes[end - 1].id, summary)
+                ?: error(context.getString(R.string.chat_page_compress_conversation_changed))
+            val result = updated.copy(chatSuggestions = emptyList())
+            saveConversation(session.id, result)
+            return result
+        } finally {
+            session.processingStatus.value = status
         }
-
-        fun splitMessages(messages: List<UIMessage>): List<List<UIMessage>> {
-            if (messages.size <= maxMessagesPerChunk) return listOf(messages)
-            val mid = messages.size / 2
-            val left = splitMessages(messages.subList(0, mid))
-            val right = splitMessages(messages.subList(mid, messages.size))
-            return left + right
-        }
-
-        suspend fun compressMessages(messages: List<UIMessage>): String {
-            val contentToCompress = messages.joinToString("\n\n") { it.summaryAsText(maxLength = 2000) }
-            val prompt = settings.compressPrompt.applyPlaceholders(
-                "content" to contentToCompress,
-                "target_tokens" to targetTokens.toString(),
-                "additional_context" to if (additionalPrompt.isNotBlank()) {
-                    "Additional instructions from user: $additionalPrompt"
-                } else "",
-                "locale" to Locale.getDefault().displayName
-            )
-
-            val result = providerHandler.generateText(
-                providerSetting = provider,
-                messages = listOf(UIMessage.user(prompt)),
-                params = backgroundTextGenerationParams(model, conversationId),
-            )
-
-            return result.choices[0].message?.toText()?.trim()
-                ?: throw IllegalStateException("Failed to generate compressed summary")
-        }
-
-        val compressedSummaries = coroutineScope {
-            splitMessages(messagesToCompress)
-                .map { chunk -> async { compressMessages(chunk) } }
-                .awaitAll()
-        }
-
-        // Create new conversation with compressed history as multiple user messages + kept messages
-        val summariesAsNodes = compressedSummaries.map { summary ->
-            UIMessage.user(summary).toMessageNode()
-        }
-        val keptAsNodes = messagesToKeep.map { it.toMessageNode() }
-        val newMessageNodes = summariesAsNodes + keptAsNodes
-        val newConversation = conversation.copy(
-            messageNodes = newMessageNodes,
-            chatSuggestions = emptyList(),
-        )
-
-        saveConversation(conversationId, newConversation)
     }
 
     // ---- 通知 ----
@@ -1067,6 +1151,7 @@ class ChatService(
         val session = getOrCreateSession(conversationId)
         checkFilesDelete(conversation, session.state.value)
         session.state.value = conversation
+        session.initialized = true
     }
 
     fun updateConversationState(conversationId: Uuid, update: (Conversation) -> Conversation) {
@@ -1219,8 +1304,7 @@ class ChatService(
 
         val currentConversation = getConversationFlow(conversationId).value
         val settings = settingsStore.settingsFlow.first()
-        val assistant = settings.getAssistantById(currentConversation.assistantId)
-            ?: settings.getCurrentAssistant()
+        val assistant = checkNotNull(settings.getAssistantById(currentConversation.assistantId)) { "Assistant not found" }
         val processedParts = preprocessUserInputParts(parts, assistant)
         var edited = false
 
@@ -1233,6 +1317,7 @@ class ChatService(
             node.copy(
                 messages = node.messages + UIMessage(
                     role = node.role,
+                    isContextCheckpoint = node.messages.first { it.id == messageId }.isContextCheckpoint,
                     parts = processedParts,
                 ),
                 selectIndex = node.messages.size
@@ -1415,7 +1500,20 @@ class ChatService(
         updateConversation(conversationId, currentConversation.copy(messageNodes = updatedNodes))
     }
 
-    // 停止当前会话生成任务（不清理会话缓存）
+    suspend fun deleteConversation(conversationId: Uuid) {
+        stopGeneration(conversationId)
+        sessions[conversationId]?.cancelMetadata()
+        BackgroundShellManager.killConversation(conversationId.toString())
+        withKeyMutex(conversationId) {
+            conversationRepo.getConversationById(conversationId)?.let { conversationRepo.deleteConversation(it) }
+            sessions.remove(conversationId)?.let { session ->
+                session.cleanup()
+                _sessionsVersion.value++
+            }
+            cancelLiveUpdateNotification(conversationId)
+        }
+    }
+
     suspend fun stopGeneration(conversationId: Uuid) {
         val session = sessions[conversationId] ?: return
         val jobs = session.cancelJobs()

@@ -5,6 +5,7 @@ import androidx.room.PooledConnection
 import androidx.room.useWriterConnection
 import androidx.sqlite.SQLiteStatement
 import com.eterultimate.eteruee.ai.ui.UIMessage
+import com.eterultimate.eteruee.utils.replaceLoneSurrogates
 import com.eterultimate.eteruee.ai.ui.UIMessagePart
 import com.eterultimate.eteruee.data.db.AppDatabase
 import com.eterultimate.eteruee.data.db.migrations.execSQL
@@ -169,6 +170,7 @@ private fun UIMessage.extractFtsText(): String =
     parts.filterIsInstance<UIMessagePart.Text>()
         .joinToString("\n") { it.text }
         .take(10_000)
+        .replaceLoneSurrogates()
 
 private fun String.toFtsQuery(): String =
     trim()

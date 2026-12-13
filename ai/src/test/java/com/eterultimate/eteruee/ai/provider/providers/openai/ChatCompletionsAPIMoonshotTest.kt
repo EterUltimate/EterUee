@@ -1,6 +1,8 @@
 package com.eterultimate.eteruee.ai.provider.providers.openai
 
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import com.eterultimate.eteruee.ai.core.ReasoningLevel
@@ -9,6 +11,7 @@ import com.eterultimate.eteruee.ai.provider.ModelAbility
 import com.eterultimate.eteruee.ai.provider.ProviderSetting
 import com.eterultimate.eteruee.ai.provider.TextGenerationParams
 import com.eterultimate.eteruee.ai.ui.UIMessage
+import com.eterultimate.eteruee.ai.ui.UIMessagePart
 import com.eterultimate.eteruee.ai.util.KeyRoulette
 import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
@@ -33,6 +36,9 @@ class ChatCompletionsAPIMoonshotTest {
     private fun buildRequest(
         modelId: String,
         reasoningLevel: ReasoningLevel,
+        messages: List<UIMessage> = listOf(UIMessage.user("hi")),
+        host: String = "api.moonshot.cn",
+        stream: Boolean = true,
     ): JsonObject {
         val method = ChatCompletionsAPI::class.java.getDeclaredMethod(
             "buildChatCompletionRequest",
@@ -50,14 +56,99 @@ class ChatCompletionsAPIMoonshotTest {
             model = model,
             reasoningLevel = reasoningLevel,
         )
-        val providerSetting = ProviderSetting.OpenAI(baseUrl = "https://api.moonshot.cn/v1")
+        val providerSetting = ProviderSetting.OpenAI(baseUrl = "https://$host/v1")
         return method.invoke(
             api,
-            listOf(UIMessage.user("hi")),
+            messages,
             params,
             providerSetting,
-            true
+            stream
         ) as JsonObject
+    }
+
+    private fun prefill(text: String) = UIMessage.assistant(text).copy(hiddenPrefill = true)
+
+    @Test
+    fun unclosedPrefillPreservesTrailingWhitespaceAndEmptyVisibleText() {
+        val prompt = prefill("  <think>\n   Plan the reply \n")
+        for (model in listOf("kimi-k2.6", "kimi-k3", "kimi-k3.1-pro")) {
+            for (host in listOf("api.moonshot.cn", "api.moonshot.ai")) {
+                val request = buildRequest(
+                    model, ReasoningLevel.HIGH, listOf(UIMessage.user("hi"), prompt, UIMessage.user(" ")), host
+                )
+                val messages = request.getValue("messages").jsonArray
+                assertEquals(2, messages.size)
+                val tail = messages.last().jsonObject
+                assertEquals(JsonPrimitive("Plan the reply \n"), tail["reasoning_content"])
+                assertEquals(JsonPrimitive(""), tail["content"])
+                assertEquals(JsonPrimitive(true), tail["partial"])
+            }
+        }
+        assertEquals("  <think>\n   Plan the reply \n", prompt.toText())
+    }
+
+    @Test
+    fun closedPrefillMovesOnlyTheOpeningReasoningBlock() {
+        val prompt = prefill("<think>\nPlan\n</think>\n\nMara <think>literal</think> ")
+        val body = buildRequest("kimi-k3", ReasoningLevel.HIGH, listOf(prompt), stream = false)
+        val tail = body.getValue("messages").jsonArray.single().jsonObject
+        assertEquals(JsonPrimitive("Plan"), tail["reasoning_content"])
+        assertEquals(JsonPrimitive("Mara <think>literal</think> "), tail["content"])
+        assertEquals(JsonPrimitive(true), tail["partial"])
+        val blank = buildRequest("kimi-k3", ReasoningLevel.HIGH, listOf(UIMessage.user("hi"), prefill("<think>  ")))
+        assertEquals(1, blank.getValue("messages").jsonArray.size)
+    }
+
+    @Test
+    fun historyVisibleContinuationAndSyntheticMessagesDoNotMoveTags() {
+        val literal = "<think>Visible"
+        val messages = listOf(prefill(literal), UIMessage.user("hi"), UIMessage.assistant(literal))
+        val body = buildRequest("kimi-k3", ReasoningLevel.HIGH, messages)
+        val history = body.getValue("messages").jsonArray
+        assertFalse("partial" in history.first().jsonObject)
+        assertEquals(JsonPrimitive(true), history.last().jsonObject["partial"])
+        for (message in listOf(history.first(), history.last())) {
+            assertFalse("reasoning_content" in message.jsonObject)
+            assertEquals(JsonPrimitive(literal), message.jsonObject["content"])
+        }
+        val injected = UIMessage.assistant(literal).copy(isSynthetic = true)
+        val injectedBody = buildRequest("kimi-k3", ReasoningLevel.HIGH, listOf(injected))
+        val tail = injectedBody.getValue("messages").jsonArray.single().jsonObject
+        assertFalse("partial" in tail)
+        assertFalse("reasoning_content" in tail)
+        assertEquals(JsonPrimitive(literal), tail["content"])
+    }
+
+    @Test
+    fun otherGatewaysAndExplicitReasoningAreNotReinterpreted() {
+        val literal = "<think>visible"
+        for (host in listOf("openrouter.ai", "api.moonshot.cn.proxy.example", "gateway.example")) {
+            val body = buildRequest("kimi-k3", ReasoningLevel.HIGH, listOf(prefill(literal)), host)
+            val tail = body.getValue("messages").jsonArray.single().jsonObject
+            assertFalse("partial" in tail)
+            assertFalse("reasoning_content" in tail)
+            assertEquals(JsonPrimitive(literal), tail["content"])
+        }
+        val explicit = prefill("").copy(parts = listOf(UIMessagePart.Reasoning("already native")))
+        val body = buildRequest("kimi-k3", ReasoningLevel.HIGH, listOf(explicit))
+        val tail = body.getValue("messages").jsonArray.single().jsonObject
+        assertEquals(JsonPrimitive("already native"), tail["reasoning_content"])
+        assertEquals(JsonPrimitive(true), tail["partial"])
+        assertEquals(JsonPrimitive(""), tail["content"])
+    }
+
+    @Test
+    fun k3UsesOnlySupportedEffortsWithoutAThinkingSwitch() {
+        for (model in listOf("kimi-k3", "kimi-k3.1-pro", "k3")) {
+            for ((level, effort) in mapOf(
+                ReasoningLevel.OFF to null, ReasoningLevel.AUTO to null, ReasoningLevel.LOW to "low",
+                ReasoningLevel.MEDIUM to "high", ReasoningLevel.XHIGH to "high", ReasoningLevel.MAX to "max",
+            )) {
+                val body = buildRequest(model, level)
+                assertFalse("thinking" in body)
+                assertEquals(effort, body["reasoning_effort"]?.jsonPrimitive?.content)
+            }
+        }
     }
 
     // #1586: K2.6 思考开启时发送 thinking.keep = "all"（保留式思考）

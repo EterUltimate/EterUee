@@ -32,6 +32,8 @@ import com.eterultimate.eteruee.data.datastore.findProvider
 import com.eterultimate.eteruee.data.db.entity.GenMediaEntity
 import com.eterultimate.eteruee.data.files.FilesManager
 import com.eterultimate.eteruee.data.repository.GenMediaRepository
+import com.eterultimate.eteruee.data.datastore.Settings
+import com.eterultimate.eteruee.mediagen.model.MediaKind
 import java.io.File
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -45,8 +47,9 @@ data class GeneratedImage(
 )
 
 private fun GenMediaEntity.toGeneratedImage(filesManager: FilesManager): GeneratedImage {
-    val imagesDir = filesManager.getImagesDir()
-    val name = this.path.removePrefix("images/")
+    val video = type == GenMediaEntity.TYPE_VIDEO_GENERATION
+    val imagesDir = if (video) filesManager.getVideosDir() else filesManager.getImagesDir()
+    val name = this.path.removePrefix(if (video) "videos/" else "images/")
     val file = File(imagesDir, name)
     // 旧版本直接把含 "/" 的模型名拼进文件名，图片实际落在子目录里，而记录只存了最后一段（rikkahub 85af5b910）
     val fullPath = if (file.exists() || '/' !in modelId) {
@@ -177,10 +180,67 @@ class ImgGenVM(
         cancelJob?.cancel()
         clearReferenceImages()
         _prompt.value = ""
+        remoteReference.value = ""
         _currentGeneratedImages.value = emptyList()
         _error.value = null
         _isGenerating.value = false
         _isVideoMode.value = false
+    }
+
+    val remoteReference = MutableStateFlow("")
+
+    internal fun generate(settings: Settings, service: MediaGeneration) {
+        val video = isVideoMode.value
+        val selectedId = if (video) settings.videoGenerationModelId else settings.imageGenerationModelId
+        val kind = if (video) MediaKind.VIDEO else MediaKind.IMAGE
+        val provider = settings.mediaGenerationProviders.firstOrNull { provider ->
+            provider.models.any { it.id == selectedId && it.kind == kind }
+        }
+        if (provider == null) {
+            when {
+                video -> generateVideo()
+                referenceImages.value.isNotEmpty() -> editImage()
+                else -> generateImage()
+            }
+            return
+        }
+        val model = provider.models.first { it.id == selectedId }
+        val text = prompt.value
+        val references = if (video) listOfNotNull(remoteReference.value.trim().takeIf { it.isNotEmpty() })
+            else referenceImages.value
+        cancelJob?.cancel()
+        cancelJob = viewModelScope.launch {
+            try {
+                _error.value = null
+                _isGenerating.value = true
+                _currentGeneratedImages.value = emptyList()
+                val outputs = service.generate(
+                    provider, model, text, references, numberOfImages.value, aspectRatio.value,
+                    videoAspectRatio.value, videoResolution.value, videoDuration.value, generateAudio.value
+                )
+                val folder = if (video) filesManager.getVideosDir() else filesManager.getImagesDir()
+                outputs.forEach { output ->
+                    val file = service.download(provider, output, folder)
+                    val path = (if (video) "videos/" else "images/") + file.name
+                    val entity = GenMediaEntity(
+                        path = path, modelId = model.modelId, prompt = text, createAt = System.currentTimeMillis(),
+                        type = when {
+                            video -> GenMediaEntity.TYPE_VIDEO_GENERATION
+                            references.isNotEmpty() -> GenMediaEntity.TYPE_IMAGE_EDIT
+                            else -> GenMediaEntity.TYPE_IMAGE_GENERATION
+                        }
+                    )
+                    genMediaRepository.insertMedia(entity)
+                    _currentGeneratedImages.value += entity.toGeneratedImage(filesManager)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _error.value = e.message ?: "Generation failed"
+            } finally {
+                _isGenerating.value = false
+            }
+        }
     }
 
     fun generateImage() {

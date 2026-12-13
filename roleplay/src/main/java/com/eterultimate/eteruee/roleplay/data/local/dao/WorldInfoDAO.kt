@@ -4,11 +4,20 @@ import androidx.room.*
 import com.eterultimate.eteruee.roleplay.data.local.entity.WorldInfoEntity
 import kotlinx.coroutines.flow.Flow
 
+data class WorldInfoInventoryRow(val id: String, val name: String, val extensionsJson: String?)
+
 /**
  * 世界书数据访问对象
  */
 @Dao
 interface WorldInfoDAO {
+    @Query("""
+        SELECT id, name, CASE WHEN json_valid(jsonData)
+        THEN json_extract(jsonData, '$.extensions') END AS extensionsJson
+        FROM rp_world_infos ORDER BY updatedAt DESC
+    """)
+    suspend fun inventory(): List<WorldInfoInventoryRow>
+
     /**
      * 获取所有世界书
      */

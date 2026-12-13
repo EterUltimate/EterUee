@@ -1,6 +1,9 @@
 ﻿package com.eterultimate.eteruee.ai.provider.providers.openai
 
-import android.util.Log
+import com.eterultimate.eteruee.ai.provider.providers.chatgpt.ChatGPTAccount
+import com.eterultimate.eteruee.ai.provider.providers.chatgpt.CODEX_BASE_URL
+import com.eterultimate.eteruee.ai.util.logRequestBody
+import com.eterultimate.eteruee.ai.util.logResponseContent
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.awaitClose
@@ -68,7 +71,8 @@ private const val TAG = "ResponseAPI"
 
 class ResponseAPI(
     private val client: OkHttpClient,
-    private val keyRoulette: KeyRoulette = KeyRoulette.default()
+    private val keyRoulette: KeyRoulette = KeyRoulette.default(),
+    private val account: ChatGPTAccount? = null,
 ) : OpenAIImpl {
     override suspend fun generateText(
         providerSetting: ProviderSetting.OpenAI,
@@ -94,7 +98,7 @@ class ResponseAPI(
             .configureSessionHeaders(providerSetting.baseUrl, params.sessionId)
             .build()
 
-        Log.i(TAG, "generateText: ${json.encodeToString(requestBody)}")
+        logRequestBody(TAG, "generateText") { json.encodeToString(requestBody) }
 
         // await() waits for the response headers; reading the body can still block.
         client.newCall(request).await().use { response ->
@@ -103,7 +107,7 @@ class ResponseAPI(
             }
 
             val bodyStr = response.body.string()
-            Log.i(TAG, "generateText: $bodyStr")
+            logResponseContent(TAG) { "generateText: $bodyStr" }
             val bodyJson = json.parseToJsonElement(bodyStr).jsonObject
             parseResponseOutput(bodyJson)
         }
@@ -120,19 +124,28 @@ class ResponseAPI(
             params = params,
             stream = true,
         )
-        val request = Request.Builder()
-            .url("${providerSetting.baseUrl}${providerSetting.responsesPath}")
-            .headers(params.customHeaders.toHeaders())
-            .post(json.encodeToString(requestBody).toRequestBody("application/json".toMediaType()))
-            .addHeader(
-                "Authorization",
-                "Bearer ${keyRoulette.next(providerSetting.apiKey, providerSetting.id.toString())}"
-            )
-            .configureReferHeaders(providerSetting.baseUrl)
-            .configureSessionHeaders(providerSetting.baseUrl, params.sessionId)
-            .build()
+        val request = if (providerSetting.useChatGptAccount) {
+            val unsigned = Request.Builder()
+                .url("$CODEX_BASE_URL/responses")
+                .apply { params.sessionId?.let { header("session-id", it) } }
+                .post(json.encodeToString(requestBody).toRequestBody("application/json".toMediaType()))
+                .build()
+            requireNotNull(account).authorize(providerSetting.id, unsigned)
+        } else {
+            Request.Builder()
+                .url("${providerSetting.baseUrl}${providerSetting.responsesPath}")
+                .headers(params.customHeaders.toHeaders())
+                .post(json.encodeToString(requestBody).toRequestBody("application/json".toMediaType()))
+                .addHeader(
+                    "Authorization",
+                    "Bearer ${keyRoulette.next(providerSetting.apiKey, providerSetting.id.toString())}"
+                )
+                .configureReferHeaders(providerSetting.baseUrl)
+                .configureSessionHeaders(providerSetting.baseUrl, params.sessionId)
+                .build()
+        }
 
-        Log.i(TAG, "streamText: ${json.encodeToString(requestBody)}")
+        logRequestBody(TAG, "streamText") { json.encodeToString(requestBody) }
 
         val listener = object : EventSourceListener() {
             override fun onEvent(
@@ -145,7 +158,7 @@ class ResponseAPI(
                     close()
                     return
                 }
-                Log.d(TAG, "onEvent: $id/$type $data")
+                logResponseContent(TAG) { "onEvent: $id/$type $data" }
                 // 部分中转会在流中夹杂 `data: null` 之类的非对象事件，直接跳过（rikkahub 240deb5fe, #2137）
                 val json = json.parseToJsonElement(data).jsonObjectOrNull ?: return
                 val chunk = parseResponseDelta(json)
@@ -160,20 +173,18 @@ class ResponseAPI(
             override fun onFailure(eventSource: EventSource, t: Throwable?, response: Response?) {
                 var exception = t
 
-                t?.printStackTrace()
-                println("[onFailure] 鍙戠敓閿欒: ${t?.javaClass?.name} ${t?.message} / $response")
+                logResponseContent(TAG) { "[onFailure] 鍙戠敓閿欒: ${t?.javaClass?.name} ${t?.message} / $response" }
 
                 val bodyRaw = response?.body?.stringSafe()
                 try {
                     if (!bodyRaw.isNullOrBlank()) {
                         val bodyElement = Json.parseToJsonElement(bodyRaw)
-                        println(bodyElement)
+                        logResponseContent(TAG) { bodyElement.toString() }
                         exception = bodyElement.parseErrorDetail()
-                        Log.i(TAG, "onFailure: $exception")
+                        logResponseContent(TAG) { "onFailure: $exception" }
                     }
                 } catch (e: Throwable) {
-                    Log.w(TAG, "onFailure: failed to parse from $bodyRaw")
-                    e.printStackTrace()
+                    logResponseContent(TAG) { "onFailure: failed to parse from $bodyRaw" }
                 } finally {
                     close(exception)
                 }
@@ -184,11 +195,13 @@ class ResponseAPI(
             }
         }
 
-        val eventSource = EventSources.createFactory(client)
+        val streamClient = if (providerSetting.useChatGptAccount) {
+            client.newBuilder().followRedirects(false).followSslRedirects(false).build()
+        } else client
+        val eventSource = EventSources.createFactory(streamClient)
             .newEventSource(request, listener)
 
         awaitClose {
-            println("[awaitClose] 鍏抽棴eventSource ")
             eventSource.cancel()
         }
         // trySend 在缓冲满时会静默丢弃 delta，导致回复中间缺字 (#1295)，因此缓冲必须无界
@@ -200,21 +213,22 @@ class ResponseAPI(
         params: TextGenerationParams,
         stream: Boolean
     ): JsonObject {
-        val host = providerSetting.baseUrl.toHttpUrl().host
+        val codex = providerSetting.useChatGptAccount
+        val host = if (codex) "chatgpt.com" else providerSetting.baseUrl.toHttpUrl().host
         val capabilities = resolveResponseProviderCapabilities(host)
         return buildJsonObject {
             put("model", params.model.modelId)
             put("stream", stream)
             put("store", false)
 
-            if (isModelAllowTemperature(params.model)) {
+            if (!codex && isModelAllowTemperature(params.model)) {
                 if (params.temperature != null) put("temperature", params.temperature)
                 if (params.topP != null) put("top_p", params.topP)
             }
-            if (params.maxTokens != null) put("max_output_tokens", params.maxTokens)
+            if (!codex && params.maxTokens != null) put("max_output_tokens", params.maxTokens)
 
             // system instructions
-            if (messages.any { it.role == MessageRole.SYSTEM }) {
+            if (!codex && messages.any { it.role == MessageRole.SYSTEM }) {
                 val parts = messages.first { it.role == MessageRole.SYSTEM }.parts
                 put(
                     "instructions",
@@ -222,7 +236,18 @@ class ResponseAPI(
             }
 
             // messages
-            put("input", buildMessages(messages))
+            if (codex) {
+                putJsonArray("input") {
+                    messages.filter { it.role == MessageRole.SYSTEM }.forEach { message ->
+                        add(buildJsonObject {
+                            put("role", "developer")
+                            put("content", message.parts.filterIsInstance<UIMessagePart.Text>().joinToString("\n") { it.text })
+                        })
+                    }
+                    buildMessages(messages).forEach { add(it) }
+                }
+                put("include", buildJsonArray { add("reasoning.encrypted_content") })
+            } else put("input", buildMessages(messages))
 
             // reasoning
             if (params.model.abilities.contains(ModelAbility.REASONING)) {
@@ -422,7 +447,7 @@ class ResponseAPI(
                                         put("type", "input_image")
                                         put("image_url", encodedImage.base64)
                                     }.onFailure {
-                                        it.printStackTrace()
+                                        logResponseContent(TAG) { it.message.orEmpty() }
                                         put("type", "input_text")
                                         put("text", "Error: Failed to encode image to base64")
                                     }
@@ -676,7 +701,7 @@ class ResponseAPI(
     }
 
     private fun parseResponseOutput(jsonObject: JsonObject): MessageChunk {
-        println(jsonObject)
+        logResponseContent(TAG) { jsonObject.toString() }
         val outputs = jsonObject["output"]?.jsonArray ?: error("output not found")
         val parts = arrayListOf<UIMessagePart>()
 

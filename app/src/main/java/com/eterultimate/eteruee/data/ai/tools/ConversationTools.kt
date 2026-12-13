@@ -65,7 +65,7 @@ fun createConversationTools(
     Tool(
         name = "conversation_search",
         description = """
-            Full-text search across the user's past conversations to recall specific information they mentioned before.
+            Full-text search across past conversations with this assistant to recall specific information they mentioned before.
             Use focused keywords. Run multiple searches with different keywords if needed.
             Each result includes the conversation title, a snippet with matched keywords wrapped in [brackets], and the date.
         """.trimIndent(),
@@ -92,7 +92,7 @@ fun createConversationTools(
                 ?: error("query is required")
             val limit = (it.jsonObject["limit"]?.jsonPrimitive?.intOrNull ?: 15).coerceIn(1, 50)
             val results = conversationRepo
-                .searchMessages(query)
+                .searchMessages(query, assistantId)
                 .take(limit)
             val payload = buildJsonArray {
                 results.forEach { result ->

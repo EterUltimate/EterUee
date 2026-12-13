@@ -1,6 +1,7 @@
 package com.eterultimate.eteruee.ui.pages.ssh
 
-import android.util.Log
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -50,91 +51,55 @@ import androidx.compose.ui.unit.dp
 import com.eterultimate.eteruee.R
 import com.eterultimate.eteruee.ui.components.nav.BackButton
 import com.jcraft.jsch.ChannelShell
-import com.jcraft.jsch.JSch
-import com.jcraft.jsch.Session
-import com.jcraft.jsch.UserInfo
+import com.eterultimate.eteruee.workspace.SshConnection
+import com.eterultimate.eteruee.workspace.SshEndpoint
+import com.eterultimate.eteruee.workspace.SshHostKeyException
 import java.io.OutputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.ServerStack01
 
-private const val TAG = "SshPage"
-
 private data class SshTerminalSession(
-    val session: Session,
+    val connection: SshConnection,
     val channel: ChannelShell,
     val input: OutputStream,
+    val output: java.io.InputStream,
 )
 
 private fun openSshShell(
-    host: String,
-    port: Int,
-    username: String,
-    password: String?,
-    privateKey: String?,
-    passphrase: String?,
+    target: SshEndpoint,
+    jump: SshEndpoint?,
     timeoutSeconds: Int,
 ): SshTerminalSession {
-    var session: Session? = null
-
+    val connection = SshConnection.open(target, jump, timeoutSeconds)
     try {
-        val jsch = JSch()
-
-        if (!privateKey.isNullOrBlank()) {
-            val keyBytes = privateKey.toByteArray(Charsets.UTF_8)
-            if (!passphrase.isNullOrBlank()) {
-                jsch.addIdentity("ssh_key", keyBytes, null, passphrase.toByteArray(Charsets.UTF_8))
-            } else {
-                jsch.addIdentity("ssh_key", keyBytes, null, null)
-            }
-        }
-
-        session = jsch.getSession(username, host, port)
-
-        if (!password.isNullOrBlank() && privateKey.isNullOrBlank()) {
-            session.setPassword(password)
-        }
-
-        session.setConfig("StrictHostKeyChecking", "no")
-        session.setConfig("PreferredAuthentications", "publickey,password")
-        session.timeout = timeoutSeconds * 1000
-
-        session.userInfo = object : UserInfo {
-            override fun getPassword(): String? = password
-            override fun getPassphrase(): String? = passphrase
-            override fun promptYesNo(message: String?): Boolean = true
-            override fun promptPassphrase(message: String?): Boolean = !passphrase.isNullOrBlank()
-            override fun promptPassword(message: String?): Boolean = !password.isNullOrBlank()
-            override fun showMessage(message: String?) {
-                Log.d(TAG, "SSH: $message")
-            }
-        }
-
-        session.connect(timeoutSeconds * 1000)
-
-        val channel = session.openChannel("shell") as ChannelShell
+        val channel = connection.session.openChannel("shell") as ChannelShell
         channel.setPty(true)
         channel.setPtyType("xterm")
+        // Install both ends before connecting so the login banner cannot be lost.
+        val terminal = SshTerminalSession(connection, channel, channel.outputStream, channel.inputStream)
         channel.connect(timeoutSeconds * 1000)
-        return SshTerminalSession(session, channel, channel.outputStream)
+        return terminal
     } catch (e: Exception) {
-        Log.e(TAG, "SSH shell failed", e)
-        session?.disconnect()
+        connection.close()
         throw e
     }
 }
 
 private fun SshTerminalSession.close() {
     runCatching { input.close() }
+    runCatching { output.close() }
     runCatching { channel.disconnect() }
-    runCatching { session.disconnect() }
+    runCatching { connection.close() }
 }
 
-private fun SshTerminalSession.sendLine(command: String) {
+private fun SshTerminalSession.sendLine(command: String) = synchronized(this) {
     input.write((command + "\n").toByteArray(Charsets.UTF_8))
     input.flush()
 }
@@ -143,20 +108,13 @@ private suspend fun readSshShellOutput(
     terminalSession: SshTerminalSession,
     onOutput: (String) -> Unit,
 ) = withContext(Dispatchers.IO) {
-    val input = terminalSession.channel.inputStream
-    val buffer = ByteArray(4096)
-    while (isActive && terminalSession.channel.isConnected && !terminalSession.channel.isClosed) {
-        val available = input.available()
-        if (available > 0) {
-            val read = input.read(buffer, 0, minOf(buffer.size, available))
-            if (read > 0) {
-                val chunk = String(buffer, 0, read, Charsets.UTF_8)
-                withContext(Dispatchers.Main) {
-                    onOutput(chunk)
-                }
-            }
-        } else {
-            Thread.sleep(50)
+    val buffer = CharArray(4096)
+    terminalSession.output.reader(Charsets.UTF_8).use { reader ->
+        while (isActive) {
+            val count = runInterruptible { reader.read(buffer) }
+            if (count < 0) break
+            val chunk = String(buffer, 0, count)
+            withContext(Dispatchers.Main) { onOutput(chunk) }
         }
     }
 }
@@ -176,12 +134,28 @@ fun SshPage() {
     var privateKey by remember { mutableStateOf("") }
     var passphrase by remember { mutableStateOf("") }
 
+    var useJump by remember { mutableStateOf(false) }
+    var jumpHost by remember { mutableStateOf("") }
+    var jumpPort by remember { mutableStateOf("22") }
+    var jumpUsername by remember { mutableStateOf("") }
+    var jumpUseKey by remember { mutableStateOf(false) }
+    var jumpPassword by remember { mutableStateOf("") }
+    var jumpKey by remember { mutableStateOf("") }
+    var jumpPassphrase by remember { mutableStateOf("") }
+    var jumpPin by remember { mutableStateOf("") }
+    var targetPin by remember { mutableStateOf("") }
+    var unverified by remember { mutableStateOf<SshHostKeyException?>(null) }
+
     var commandInput by remember { mutableStateOf("") }
     var isConnecting by remember { mutableStateOf(false) }
 
     fun canConnect(): Boolean {
         if (isConnecting || terminalSession != null) return false
-        if (host.isBlank() || username.isBlank()) return false
+        if (host.isBlank() || username.isBlank() || (port.toIntOrNull() ?: 0) !in 1..65535) return false
+        if (useJump) {
+            if (jumpHost.isBlank() || jumpUsername.isBlank() || (jumpPort.toIntOrNull() ?: 0) !in 1..65535) return false
+            if (if (jumpUseKey) jumpKey.isBlank() else jumpPassword.isBlank()) return false
+        }
         if (!useKeyAuth && password.isBlank()) return false
         if (useKeyAuth && privateKey.isBlank()) return false
         return true
@@ -200,29 +174,53 @@ fun SshPage() {
         isConnecting = true
         terminalOutput = "Connecting to $username@$host:$portNum...\n"
 
+        val target = SshEndpoint(
+            host, portNum, username,
+            if (useKeyAuth) null else password,
+            if (useKeyAuth) privateKey else null,
+            passphrase.takeIf { useKeyAuth && it.isNotBlank() },
+            targetPin.takeIf { useJump },
+        )
+        val jump = if (useJump) SshEndpoint(
+            jumpHost, jumpPort.toInt(), jumpUsername,
+            if (jumpUseKey) null else jumpPassword,
+            if (jumpUseKey) jumpKey else null,
+            jumpPassphrase.takeIf { jumpUseKey && it.isNotBlank() },
+            jumpPin,
+        ) else null
         scope.launch(Dispatchers.IO) {
+            var pending: SshTerminalSession? = null
             try {
-                val opened = openSshShell(
-                    host = host,
-                    port = portNum,
-                    username = username,
-                    password = if (useKeyAuth) null else password,
-                    privateKey = if (useKeyAuth) privateKey else null,
-                    passphrase = if (useKeyAuth) passphrase.takeIf { it.isNotBlank() } else null,
-                    timeoutSeconds = 30,
-                )
+                val opened = openSshShell(target, jump, 30)
+                pending = opened
                 withContext(Dispatchers.Main) {
                     terminalSession = opened
+                    pending = null
                     terminalOutput += "Connected.\n"
                     readJob = scope.launch {
-                        readSshShellOutput(opened) { chunk -> terminalOutput += chunk }
+                        try {
+                            readSshShellOutput(opened) { chunk ->
+                                if (terminalSession === opened) terminalOutput = (terminalOutput + chunk).takeLast(131072)
+                            }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            if (terminalSession === opened) terminalOutput += "\n[SSH] ${e.javaClass.simpleName}\n"
+                        } finally {
+                            if (terminalSession === opened) {
+                                terminalSession = null
+                                opened.close()
+                            }
+                        }
                     }
                 }
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
-                    terminalOutput += "Connection failed: ${e.message ?: e.javaClass.simpleName}\n"
+                    if (e is SshHostKeyException) unverified = e
+                    else terminalOutput += "Connection failed: ${e.message ?: e.javaClass.simpleName}\n"
                 }
             } finally {
+                pending?.close()
                 withContext(Dispatchers.Main) {
                     isConnecting = false
                 }
@@ -239,7 +237,7 @@ fun SshPage() {
             runCatching { currentSession.sendLine(line) }
                 .onFailure { error ->
                     withContext(Dispatchers.Main) {
-                        terminalOutput += "\n[send failed] ${error.message ?: error.javaClass.simpleName}\n"
+                        if (terminalSession === currentSession) terminalOutput += "\n[send failed] ${error.message ?: error.javaClass.simpleName}\n"
                     }
                 }
         }
@@ -247,6 +245,25 @@ fun SshPage() {
 
     DisposableEffect(Unit) {
         onDispose { disconnect() }
+    }
+
+    unverified?.let { key ->
+        AlertDialog(
+            onDismissRequest = { unverified = null },
+            title = { Text(stringResource(if (key.changed) R.string.sync_shell_ssh_changed else R.string.sync_shell_ssh_verify)) },
+            text = {
+                Text(key.host + "\n" + key.actual + "\n\n" + stringResource(R.string.sync_shell_ssh_pin_help))
+            },
+            confirmButton = {
+                if (!key.changed) TextButton(onClick = {
+                    if (key.jumpHost) jumpPin = key.actual else targetPin = key.actual
+                    unverified = null
+                }) { Text(stringResource(R.string.sync_shell_ssh_trust)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { unverified = null }) { Text(stringResource(android.R.string.cancel)) }
+            },
+        )
     }
 
     Scaffold(
@@ -351,6 +368,60 @@ fun SshPage() {
                                 label = { Text(stringResource(R.string.ssh_page_passphrase)) },
                                 singleLine = true,
                                 visualTransformation = PasswordVisualTransformation(),
+                            )
+                        }
+
+                        FilterChip(
+                            selected = useJump,
+                            onClick = { useJump = !useJump },
+                            label = { Text(stringResource(R.string.sync_shell_ssh_jump)) },
+                        )
+                        if (useJump) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedTextField(
+                                    jumpHost, { jumpHost = it }, Modifier.weight(2f),
+                                    label = { Text(stringResource(R.string.ssh_page_host)) }, singleLine = true,
+                                )
+                                OutlinedTextField(
+                                    jumpPort, { jumpPort = it.filter(Char::isDigit) }, Modifier.weight(1f),
+                                    label = { Text(stringResource(R.string.ssh_page_port)) }, singleLine = true,
+                                )
+                            }
+                            OutlinedTextField(
+                                jumpUsername, { jumpUsername = it }, Modifier.fillMaxWidth(),
+                                label = { Text(stringResource(R.string.ssh_page_username)) }, singleLine = true,
+                            )
+                            FilterChip(
+                                selected = jumpUseKey,
+                                onClick = { jumpUseKey = !jumpUseKey },
+                                label = { Text(stringResource(R.string.sync_shell_ssh_jump_key)) },
+                            )
+                            if (jumpUseKey) {
+                                OutlinedTextField(
+                                    jumpKey, { jumpKey = it }, Modifier.fillMaxWidth(),
+                                    label = { Text(stringResource(R.string.ssh_page_private_key)) },
+                                    minLines = 4, maxLines = 8, visualTransformation = PasswordVisualTransformation(),
+                                )
+                                OutlinedTextField(
+                                    jumpPassphrase, { jumpPassphrase = it }, Modifier.fillMaxWidth(),
+                                    label = { Text(stringResource(R.string.ssh_page_passphrase)) },
+                                    singleLine = true, visualTransformation = PasswordVisualTransformation(),
+                                )
+                            } else {
+                                OutlinedTextField(
+                                    jumpPassword, { jumpPassword = it }, Modifier.fillMaxWidth(),
+                                    label = { Text(stringResource(R.string.ssh_page_password)) },
+                                    singleLine = true, visualTransformation = PasswordVisualTransformation(),
+                                )
+                            }
+                            Text(stringResource(R.string.sync_shell_ssh_pin_help))
+                            OutlinedTextField(
+                                jumpPin, { jumpPin = it }, Modifier.fillMaxWidth(),
+                                label = { Text(stringResource(R.string.sync_shell_ssh_jump_fingerprint)) }, singleLine = true,
+                            )
+                            OutlinedTextField(
+                                targetPin, { targetPin = it }, Modifier.fillMaxWidth(),
+                                label = { Text(stringResource(R.string.sync_shell_ssh_target_fingerprint)) }, singleLine = true,
                             )
                         }
 

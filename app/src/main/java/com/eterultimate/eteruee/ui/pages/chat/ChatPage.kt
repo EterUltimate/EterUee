@@ -1,13 +1,26 @@
 package com.eterultimate.eteruee.ui.pages.chat
 
 import android.net.Uri
+import androidx.compose.runtime.remember
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import com.eterultimate.eteruee.data.datastore.ChatScrollMode
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.width
+import com.eterultimate.eteruee.ui.pages.home.HomePage
+import com.eterultimate.eteruee.ui.components.nav.BackButton
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerState
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.Icon
@@ -26,6 +39,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.adaptive.currentWindowDpSize
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -33,6 +47,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -44,7 +59,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dokar.sonner.ToastType
 import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.launch
-import com.eterultimate.eteruee.ai.provider.Model
 import com.eterultimate.eteruee.ai.ui.UIMessagePart
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Cancel01
@@ -54,19 +68,19 @@ import me.rerere.hugeicons.stroke.MessageAdd01
 import com.eterultimate.eteruee.R
 import com.eterultimate.eteruee.data.datastore.Settings
 import com.eterultimate.eteruee.data.datastore.findProvider
-import com.eterultimate.eteruee.data.datastore.getCurrentAssistant
+import com.eterultimate.eteruee.data.datastore.getAssistantById
 import com.eterultimate.eteruee.data.datastore.getCurrentChatModel
 import com.eterultimate.eteruee.data.files.FilesManager
 import com.eterultimate.eteruee.data.model.Conversation
 import com.eterultimate.eteruee.service.ChatError
 import com.eterultimate.eteruee.ui.components.ai.ChatInput
 import com.eterultimate.eteruee.ui.context.LocalNavController
+import com.eterultimate.eteruee.ui.context.LocalSettings
 import com.eterultimate.eteruee.ui.context.LocalToaster
 import com.eterultimate.eteruee.ui.context.Navigator
 import com.eterultimate.eteruee.ui.hooks.ChatInputState
 import com.eterultimate.eteruee.ui.hooks.EditStateContent
 import com.eterultimate.eteruee.ui.hooks.useEditState
-import com.eterultimate.eteruee.utils.ImageUtils
 import com.eterultimate.eteruee.utils.base64Decode
 import com.eterultimate.eteruee.utils.navigateToChatPage
 import org.koin.androidx.compose.koinViewModel
@@ -75,24 +89,46 @@ import org.koin.core.parameter.parametersOf
 import kotlin.uuid.Uuid
 
 @Composable
-fun ChatPage(id: Uuid, text: String?, files: List<Uri>, nodeId: Uuid? = null) {
+fun ChatPage(id: Uuid, text: String?, files: List<Uri>, nodeId: Uuid? = null, assistantId: Uuid? = null) {
     val vm: ChatVM = koinViewModel(
         parameters = {
-            parametersOf(id.toString())
+            parametersOf(id.toString(), assistantId)
         }
     )
     val filesManager: FilesManager = koinInject()
     val navController = LocalNavController.current
     val scope = rememberCoroutineScope()
 
-    val setting by vm.settings.collectAsStateWithLifecycle()
+    val scopedSettings by vm.settings.collectAsStateWithLifecycle()
     val conversation by vm.conversation.collectAsStateWithLifecycle()
+    if (vm.loadState != ChatLoadState.Ready || scopedSettings.init) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            if (vm.loadState == ChatLoadState.Failed) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("会话加载失败，消息和草稿已保留")
+                    TextButton(onClick = vm::retryLoading) { Text("重试") }
+                    TextButton(onClick = { navigateToChatPage(navController) }) {
+                        Text(stringResource(R.string.chat_page_new_conversation))
+                    }
+                }
+            } else {
+                CircularProgressIndicator()
+            }
+        }
+        return
+    }
+    // The two StateFlows may be collected one frame apart when moving a conversation.
+    val setting = if (scopedSettings.assistantId == conversation.assistantId) {
+        scopedSettings
+    } else {
+        scopedSettings.copy(assistantId = conversation.assistantId)
+    }
+    val drawerSettings = if (setting.getAssistantById(conversation.assistantId) == null) {
+        LocalSettings.current
+    } else setting
     val isLoading by vm.isLoading.collectAsStateWithLifecycle()
     val regeneratingNodeId = vm.regeneratingNodeId
     val processingStatus by vm.processingStatus.collectAsStateWithLifecycle()
-    val currentChatModel by vm.currentChatModel.collectAsStateWithLifecycle()
-    val enableWebSearch by vm.enableWebSearch.collectAsStateWithLifecycle()
-    val enableSubagent by vm.enableSubagent.collectAsStateWithLifecycle()
     val errors by vm.errors.collectAsStateWithLifecycle()
 
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
@@ -122,7 +158,8 @@ fun ChatPage(id: Uuid, text: String?, files: List<Uri>, nodeId: Uuid? = null) {
 
     val windowAdaptiveInfo = currentWindowDpSize()
     val isBigScreen =
-        windowAdaptiveInfo.width > windowAdaptiveInfo.height && windowAdaptiveInfo.width >= 1100.dp
+        if (navController.isImMode) windowAdaptiveInfo.width >= 840.dp
+        else windowAdaptiveInfo.width > windowAdaptiveInfo.height && windowAdaptiveInfo.width >= 1100.dp
 
     // 进入大屏（永久抽屉）模式时重置抽屉状态为关闭，
     // 避免从横屏旋转回竖屏后，模态抽屉残留为打开状态且无法关闭（#1304）
@@ -135,7 +172,9 @@ fun ChatPage(id: Uuid, text: String?, files: List<Uri>, nodeId: Uuid? = null) {
     val inputState = vm.inputState
 
     // 初始化输入状态（处理传入的 files 和 text 参数）
-    LaunchedEffect(files, text) {
+    var sharedContentApplied by rememberSaveable(id.toString(), files, text) { mutableStateOf(false) }
+    LaunchedEffect(id, files, text) {
+        if (sharedContentApplied) return@LaunchedEffect
         if (files.isNotEmpty()) {
             val localFiles = filesManager.createChatFilesByContents(files)
             val contentTypes = files.mapNotNull { file ->
@@ -153,13 +192,14 @@ fun ChatPage(id: Uuid, text: String?, files: List<Uri>, nodeId: Uuid? = null) {
                     }
                 }
             }
-            inputState.messageContent = parts
+            inputState.messageContent = inputState.messageContent + parts
         }
         text?.base64Decode()?.let { decodedText ->
             if (decodedText.isNotEmpty()) {
-                inputState.setMessageText(decodedText)
+                inputState.appendText(decodedText)
             }
         }
+        sharedContentApplied = true
     }
 
     val chatListState = rememberLazyListState()
@@ -181,11 +221,11 @@ fun ChatPage(id: Uuid, text: String?, files: List<Uri>, nodeId: Uuid? = null) {
         isBigScreen -> {
             PermanentNavigationDrawer(
                 drawerContent = {
-                    ChatDrawerContent(
+                    if (navController.isImMode) HomePage(Modifier.width(340.dp)) else ChatDrawerContent(
                         navController = navController,
                         current = conversation,
                         vm = vm,
-                        settings = setting
+                        settings = drawerSettings
                     )
                 }
             ) {
@@ -200,9 +240,6 @@ fun ChatPage(id: Uuid, text: String?, files: List<Uri>, nodeId: Uuid? = null) {
                     navController = navController,
                     vm = vm,
                     chatListState = chatListState,
-                    enableWebSearch = enableWebSearch,
-                    enableSubagent = enableSubagent,
-                    currentChatModel = currentChatModel,
                     bigScreen = true,
                     errors = errors,
                     onDismissError = { vm.dismissError(it) },
@@ -214,12 +251,13 @@ fun ChatPage(id: Uuid, text: String?, files: List<Uri>, nodeId: Uuid? = null) {
         else -> {
             ModalNavigationDrawer(
                 drawerState = drawerState,
+                gesturesEnabled = !navController.isImMode,
                 drawerContent = {
-                    ChatDrawerContent(
+                    if (!navController.isImMode) ChatDrawerContent(
                         navController = navController,
                         current = conversation,
                         vm = vm,
-                        settings = setting
+                        settings = drawerSettings
                     )
                 }
             ) {
@@ -234,9 +272,6 @@ fun ChatPage(id: Uuid, text: String?, files: List<Uri>, nodeId: Uuid? = null) {
                     navController = navController,
                     vm = vm,
                     chatListState = chatListState,
-                   enableWebSearch = enableWebSearch,
-                    enableSubagent = enableSubagent,
-                    currentChatModel = currentChatModel,
                     bigScreen = false,
                     errors = errors,
                     onDismissError = { vm.dismissError(it) },
@@ -263,25 +298,43 @@ private fun ChatPageContent(
     navController: Navigator,
     vm: ChatVM,
     chatListState: LazyListState,
-    enableWebSearch: Boolean,
-    enableSubagent: Boolean,
-    currentChatModel: Model?,
     errors: List<ChatError>,
     onDismissError: (Uuid) -> Unit,
     onClearAllErrors: () -> Unit,
-) {
+) = CompositionLocalProvider(LocalSettings provides setting) {
     val scope = rememberCoroutineScope()
     val toaster = LocalToaster.current
-    var previewMode by rememberSaveable { mutableStateOf(false) }
+    val assistant = setting.getAssistantById(conversation.assistantId)
+    val currentChatModel = assistant?.let { setting.getCurrentChatModel() }
+    var previewMode by rememberSaveable(conversation.id) { mutableStateOf(false) }
+    var exportRequested by remember(conversation.id) { mutableStateOf(false) }
+    val scrollAnchor = remember(conversation.id, setting.displaySetting.chatScrollMode) {
+        ChatScrollAnchorState(followReply = setting.displaySetting.chatScrollMode == ChatScrollMode.FOLLOW_REPLY)
+    }
+    BackHandler(enabled = previewMode) { previewMode = false }
     val hazeState = rememberHazeState()
 
-    TTSAutoPlay(vm = vm, setting = setting, conversation = conversation)
+    fun submitInput(answer: Boolean) {
+        val editing = inputState.isEditing()
+        if (answer && !editing && currentChatModel == null) {
+            toaster.show("请先选择模型", type = ToastType.Error)
+            return
+        }
+        val target = ChatTarget(conversation.assistantId, currentChatModel?.id)
+        if (!vm.submitInput(target, answer)) return
+        if (!editing) {
+            previewMode = false
+            scrollAnchor.anchorNextUserMessage(conversation.messageNodes)
+        }
+    }
+
+    if (assistant != null) TTSAutoPlay(vm = vm, setting = setting, conversation = conversation)
 
     Surface(
         color = MaterialTheme.colorScheme.background,
         modifier = Modifier.fillMaxSize()
     ) {
-        AssistantBackground(setting = setting)
+        if (assistant != null) AssistantBackground(setting = setting)
         Scaffold(
             topBar = {
                 TopBar(
@@ -292,10 +345,14 @@ private fun ChatPageContent(
                     previewMode = previewMode,
                     navController = navController,
                     onNewChat = {
-                        navigateToChatPage(navController)
+                        navigateToChatPage(navController, assistantId = assistant?.id)
                     },
                     onClickMenu = {
                         previewMode = !previewMode
+                    },
+                    onExport = {
+                        previewMode = false
+                        exportRequested = true
                     },
                     onUpdateTitle = {
                         vm.updateTitle(it)
@@ -303,7 +360,9 @@ private fun ChatPageContent(
                 )
             },
             bottomBar = {
-                ChatInput(
+                if (assistant == null) {
+                    MissingAssistantBar(setting, isLoading) { vm.moveConversationToAssistant(conversation, it) }
+                } else ChatInput(
                     state = inputState,
                     loading = isLoading,
                     settings = setting,
@@ -313,12 +372,12 @@ private fun ChatPageContent(
                     onCancelClick = {
                         vm.stopGeneration()
                     },
-                    enableSearch = enableWebSearch,
+                    enableSearch = assistant.enableWebSearch,
                     onToggleSearch = {
                         vm.updateSettings { settings ->
                             settings.copy(
                                 assistants = settings.assistants.map { assistant ->
-                                    if (assistant.id == settings.getCurrentAssistant().id) {
+                                    if (assistant.id == conversation.assistantId) {
                                         assistant.copy(enableWebSearch = !assistant.enableWebSearch)
                                     } else {
                                         assistant
@@ -327,46 +386,16 @@ private fun ChatPageContent(
                             )
                         }
                     },
-                    enableSubagent = enableSubagent,
+                    enableSubagent = setting.enableSubagent,
                     onToggleSubagent = { enabled ->
                         vm.updateSettings { settings ->
                             settings.copy(enableSubagent = enabled)
                         }
                     },
-                    onSendClick = {
-                        if (currentChatModel == null) {
-                            toaster.show("请先选择模型", type = ToastType.Error)
-                            return@ChatInput
-                        }
-                        if (inputState.isEditing()) {
-                            vm.handleMessageEdit(
-                                parts = inputState.getContents(),
-                                messageId = inputState.editingMessage!!,
-                            )
-                        } else {
-                            vm.handleMessageSend(inputState.getContents())
-                            scope.launch {
-                                chatListState.requestScrollToItem(conversation.currentMessages.size + 5)
-                            }
-                        }
-                        inputState.clearInput()
-                    },
-                    onLongSendClick = {
-                        if (inputState.isEditing()) {
-                            vm.handleMessageEdit(
-                                parts = inputState.getContents(),
-                                messageId = inputState.editingMessage!!,
-                            )
-                        } else {
-                            vm.handleMessageSend(content = inputState.getContents(), answer = false)
-                            scope.launch {
-                                chatListState.requestScrollToItem(conversation.currentMessages.size + 5)
-                            }
-                        }
-                        inputState.clearInput()
-                    },
+                    onSendClick = { submitInput(answer = true) },
+                    onLongSendClick = { submitInput(answer = false) },
                     onUpdateChatModel = {
-                        vm.setChatModel(assistant = setting.getCurrentAssistant(), model = it)
+                        vm.setChatModel(assistant = assistant, model = it)
                     },
                     onUpdateAssistant = {
                         vm.updateSettings { settings ->
@@ -401,6 +430,10 @@ private fun ChatPageContent(
                 innerPadding = innerPadding,
                 conversation = conversation,
                 state = chatListState,
+                onPreviewModeChange = { previewMode = it },
+                scrollAnchor = scrollAnchor,
+                exportRequested = exportRequested,
+                onExportHandled = { exportRequested = false },
                 loading = isLoading,
                 loadingNodeId = regeneratingNodeId,
                 processingStatus = processingStatus,
@@ -411,9 +444,12 @@ private fun ChatPageContent(
                 onDismissError = onDismissError,
                 onClearAllErrors = onClearAllErrors,
                 onRegenerate = {
+                    if (assistant == null) return@ChatList
+                    scrollAnchor.anchorTurnOf(conversation.messageNodes, it.id)
                     vm.regenerateAtMessage(it)
                 },
                 onEdit = {
+                    if (assistant == null) return@ChatList
                     inputState.editingMessage = it.id
                     inputState.setContents(it.parts)
                 },
@@ -444,6 +480,7 @@ private fun ChatPageContent(
                     vm.saveConversationAsync()
                 },
                 onClickSuggestion = { suggestion ->
+                    if (assistant == null) return@ChatList
                     inputState.editingMessage = null
                     inputState.setMessageText(suggestion)
                 },
@@ -478,6 +515,32 @@ private fun ChatPageContent(
 }
 
 @Composable
+private fun MissingAssistantBar(settings: Settings, loading: Boolean, move: (Uuid) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+        Column(
+            modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text("原助手已不存在。请选择其他助手后继续对话。")
+            Box {
+                TextButton(onClick = { expanded = true }, enabled = !loading) {
+                    Text(stringResource(R.string.chat_page_move_to_assistant))
+                }
+                DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                    settings.assistants.forEach { assistant ->
+                        DropdownMenuItem(
+                            text = { Text(assistant.name.ifBlank { stringResource(R.string.assistant_page_default_assistant) }) },
+                            onClick = { expanded = false; move(assistant.id) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun TopBar(
     settings: Settings,
     conversation: Conversation,
@@ -487,10 +550,13 @@ private fun TopBar(
     navController: Navigator,
     onClickMenu: () -> Unit,
     onNewChat: () -> Unit,
+    onExport: () -> Unit,
     onUpdateTitle: (String) -> Unit
 ) {
     val scope = rememberCoroutineScope()
     val toaster = LocalToaster.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focus = LocalFocusManager.current
     val titleState = useEditState<String> {
         onUpdateTitle(it)
     }
@@ -498,13 +564,17 @@ private fun TopBar(
     TopAppBar(
         colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
         navigationIcon = {
-            if (!bigScreen) {
+            if (!bigScreen && LocalNavController.current.isImMode) {
+                BackButton()
+            } else if (!bigScreen) {
                 IconButton(
                     onClick = {
+                        focus.clearFocus(force = true)
+                        keyboard?.hide()
                         scope.launch { drawerState.open() }
                     }
                 ) {
-                    Icon(HugeIcons.Menu03, "Messages")
+                    Icon(HugeIcons.Menu03, stringResource(R.string.chat_page_open_conversation_list))
                 }
             }
         },
@@ -521,8 +591,8 @@ private fun TopBar(
                 color = Color.Transparent,
             ) {
                 Column {
-                    val assistant = settings.getCurrentAssistant()
-                    val model = settings.getCurrentChatModel()
+                    val assistant = settings.getAssistantById(conversation.assistantId)
+                    val model = assistant?.let { settings.getCurrentChatModel() }
                     val provider = model?.findProvider(providers = settings.providers, checkOverwrite = false)
                     Text(
                         text = conversation.title.ifBlank { stringResource(R.string.chat_page_new_chat) },
@@ -530,7 +600,7 @@ private fun TopBar(
                         style = MaterialTheme.typography.bodyMedium,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    if (model != null && provider != null) {
+                    if (assistant != null && model != null && provider != null) {
                         Text(
                             text = "${assistant.name.ifBlank { stringResource(R.string.assistant_page_default_assistant) }} / ${model.displayName} (${provider.name})",
                             overflow = TextOverflow.Ellipsis,
@@ -545,29 +615,43 @@ private fun TopBar(
             }
         },
         actions = {
-            // RolePlay 入口
-            IconButton(
-                onClick = {
-                    navController.navigate(com.eterultimate.eteruee.Screen.RolePlay)
-                }
+            var menuOpen by remember { mutableStateOf(false) }
+            Surface(
+                modifier = Modifier.padding(end = 8.dp),
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                shadowElevation = 2.dp,
             ) {
-                Icon(HugeIcons.MessageAdd01, "RolePlay")
-            }
-
-            IconButton(
-                onClick = {
-                    onClickMenu()
+                Row {
+                    IconButton(onClick = onNewChat) {
+                        Icon(HugeIcons.MessageAdd01, stringResource(R.string.chat_page_new_conversation))
+                    }
+                    Box {
+                        IconButton(onClick = { if (previewMode) onClickMenu() else menuOpen = true }) {
+                            Icon(if (previewMode) HugeIcons.Cancel01 else HugeIcons.LeftToRightListBullet,
+                                stringResource(if (previewMode) R.string.cancel else R.string.more_options))
+                        }
+                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.chat_page_conversation_map)) },
+                                enabled = conversation.messageNodes.isNotEmpty(),
+                                onClick = { menuOpen = false; onClickMenu() },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.export_title)) },
+                                enabled = conversation.messageNodes.isNotEmpty(),
+                                onClick = { menuOpen = false; onExport() },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.home_roleplay)) },
+                                onClick = {
+                                    menuOpen = false
+                                    navController.navigate(com.eterultimate.eteruee.Screen.RolePlay)
+                                },
+                            )
+                        }
+                    }
                 }
-            ) {
-                Icon(if (previewMode) HugeIcons.Cancel01 else HugeIcons.LeftToRightListBullet, "Chat Options")
-            }
-
-            IconButton(
-                onClick = {
-                    onNewChat()
-                }
-            ) {
-                Icon(HugeIcons.MessageAdd01, "New Message")
             }
         },
     )

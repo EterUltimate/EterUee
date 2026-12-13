@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="sync_shell_workspace">ワークスペース</string>
+  <string name="sync_shell_running_notification">バックグラウンドで実行中のコマンド: %1$d</string>
+  <string name="sync_shell_tasks">バックグラウンドタスク: %1$d件実行中</string>
+  <string name="sync_shell_completed">完了</string>
+  <string name="sync_shell_stop">停止</string>
+  <string name="sync_shell_remove">削除</string>
+  <string name="sync_shell_ssh_jump">ジャンプホスト経由で接続</string>
+  <string name="sync_shell_ssh_changed">ホスト鍵が変更されました</string>
+</resources>

@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="chat_page_voice_retry">Повторить</string>
+  <string name="chat_page_compress_checkpoint_title">Ранние сообщения сжаты в сводку</string>
+  <string name="chat_page_compress_checkpoint_hint">Сообщения над этой линией больше не отправляются модели; эта сводка заменяет их. Удалите сводку, чтобы снова отправлять всю историю.</string>
+  <string name="chat_page_compress_blocked_generating">Остановите генерацию перед сжатием контекста</string>
+  <string name="chat_page_compress_conversation_changed">Диалог изменился во время сжатия. Повторите попытку.</string>
+  <string name="setting_display_page_enable_quote_highlight_title">Подсветка цитируемого текста</string>
+  <string name="setting_display_page_enable_quote_highlight_desc">Окрашивать текст в кавычках в цвет темы, чтобы реплики персонажей выделялись</string>
+  <string name="chat_page_compress_nothing_to_compress">Нет новых сообщений для сжатия с момента последней сводки</string>
+  <string name="chat_page_compress_handle_pending_tools">Перед сжатием обработайте ожидающие вызовы инструментов</string>
+  <string name="chat_page_compress_tool_call_response">Модель попыталась вызвать инструмент вместо создания сводки. Пожалуйста, попробуйте ещё раз.</string>
+  <string name="history_page_select">Выбрать</string>
+  <string name="history_page_selected_count">Выбрано: %1$d</string>
+  <string name="history_page_exit_selection">Выйти из выбора</string>
+  <string name="history_page_delete_selected_text">Выбранные диалоги (%1$d) будут удалены. Это действие нельзя отменить.</string>
+  <string name="chat_page_conversation_map">Карта диалога</string>
+  <string name="setting_display_page_auto_compress_title">Автосжатие контекста</string>
+  <string name="setting_display_page_auto_compress_desc">После ответа автоматически сжимать историю в сводку, когда использование контекста превышает заданную долю</string>
+  <string name="setting_display_page_auto_compress_threshold_title">Коэффициент срабатывания</string>
+  <string name="setting_display_page_auto_compress_threshold_desc">Относительно контекстного окна модели чата</string>
+  <string name="error_title_auto_compress">Не удалось выполнить автосжатие</string>
+  <string name="setting_display_page_split_assistant_bubble_title">Разделять пузыри по абзацам</string>
+  <string name="setting_display_page_split_assistant_bubble_desc">Показывать каждый абзац ответа ассистента в отдельном пузыре</string>
+  <string name="setting_display_page_chat_scroll_mode_title">После отправки</string>
+  <string name="setting_display_page_chat_scroll_mode_desc">Оставляйте сообщение вверху или прокручивайте вместе с ответом</string>
+  <string name="setting_display_page_chat_scroll_mode_pin">Закрепить моё сообщение</string>
+  <string name="setting_display_page_chat_scroll_mode_follow">Следовать за ответом</string>
+  <string name="setting_display_page_chain_of_thought_style_title">Стиль размышлений &amp; шагов инструментов</string>
+  <string name="setting_display_page_chain_of_thought_style_text">Текст</string>
+  <string name="setting_display_page_swipe_to_conversation_map_title">Смахните влево для карты диалога</string>
+  <string name="setting_display_page_swipe_to_conversation_map_desc">Смахните влево на странице чата, чтобы открыть карту диалога. Выключите, чтобы избежать случайного открытия при прокрутке формул или кода.</string>
+  <string name="home_page_tab_conversations">Чаты</string>
+  <string name="home_page_tab_assistants">Ассистенты</string>
+  <string name="home_page_replying">Отвечает…</string>
+  <string name="home_page_empty_hint">Нажмите кнопку в правом нижнем углу, чтобы начать первый чат.</string>
+  <string name="home_page_detail_placeholder">Выберите чат, чтобы начать</string>
+  <string name="home_page_choose_assistant">Выберите ассистента</string>
+  <string name="profile_page_tools">Инструменты</string>
+  <string name="setting_page_im_mode">Режим IM</string>
+  <string name="setting_page_im_mode_desc">Показывать все чаты на главном экране, не разделяя их по ассистентам</string>
+  <string name="home_roleplay">Ролевая игра</string>
+</resources>

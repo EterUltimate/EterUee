@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="chat_message_usage_title">Использование</string>
+  <string name="chat_message_usage_steps">%1$d шагов</string>
+  <string name="chat_message_usage_context_short">%1$s конт.</string>
+  <string name="chat_message_usage_cached_short">(%1$s из кэша)</string>
+  <string name="chat_message_usage_context">Контекст</string>
+  <string name="chat_message_usage_step_count">Шаги</string>
+  <string name="chat_message_usage_input">Ввод</string>
+  <string name="chat_message_usage_cached">Кэшировано</string>
+  <string name="chat_message_usage_output">Вывод</string>
+  <string name="chat_message_usage_total_input">Всего входных</string>
+  <string name="chat_message_usage_total_cached">Всего кэшировано</string>
+  <string name="chat_message_usage_total_output">Общий объём вывода</string>
+  <string name="chat_message_usage_speed">Скорость</string>
+  <string name="chat_message_usage_duration">Длительность</string>
+  <string name="chain_of_thought_summary_tools">Использовано инструментов: %1$d</string>
+  <string name="chain_of_thought_summary_steps">Шаги: %1$d</string>
+  <string name="markdown_table_title">Таблица</string>
+  <string name="download">Скачать</string>
+</resources>

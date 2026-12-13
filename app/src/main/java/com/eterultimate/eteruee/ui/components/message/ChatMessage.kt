@@ -20,7 +20,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
+import com.eterultimate.eteruee.ui.components.ui.ChainOfThoughtStyle
+import com.eterultimate.eteruee.ui.components.richtext.SelectableContent
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
@@ -343,10 +344,17 @@ private fun MessagePartsBlock(
             is MessagePartBlock.ThinkingBlock -> {
                 if (block.steps.isNotEmpty()) {
                     val isReasoningOnlyBlock = block.steps.fastAll { it is ThinkingStep.ReasoningStep }
+                    val textStyle = settings.displaySetting.textThinkingStyle
+                    val singleStep = block.steps.size == 1
                     ChainOfThought(
                         modifier = Modifier.animateContentSize(),
                         steps = block.steps,
+                        collapsedVisibleCount = block.steps.visibleStepsWhenCollapsed(textStyle),
                         collapsedAdaptiveWidth = isReasoningOnlyBlock,
+                        style = if (textStyle) ChainOfThoughtStyle.TEXT else ChainOfThoughtStyle.CARD,
+                        collapsedSummary = if (singleStep || !textStyle) null else {
+                            { ThinkingStepsSummary(steps = block.steps, loading = loading) }
+                        },
                     ) { step ->
                         when (step) {
                             is ThinkingStep.ReasoningStep -> {
@@ -378,6 +386,7 @@ private fun MessagePartsBlock(
             is MessagePartBlock.ContentBlock -> key(block.index) {
                 when (val part = block.part) {
                     is UIMessagePart.Text -> {
+                        val streamingText = loading && block.index == parts.lastIndex
                         val textContent = @Composable {
                             if (role == MessageRole.USER) {
                                 Surface(
@@ -398,49 +407,47 @@ private fun MessagePartsBlock(
                                     }
                                 }
                             } else {
+                                val content = part.text.replaceRegexes(
+                                    assistant = assistant,
+                                    scope = AssistantAffectScope.ASSISTANT,
+                                    visual = true,
+                                )
                                 if (settings.displaySetting.showAssistantBubble) {
-                                    Surface(
-                                        modifier = Modifier.animateContentSize(),
-                                        shape = RoundedCornerShape(16.dp),
-                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    ) {
-                                        Column(modifier = Modifier.padding(8.dp)) {
-                                            MarkdownBlock(
-                                                content = part.text.replaceRegexes(
-                                                    assistant = assistant,
-                                                    scope = AssistantAffectScope.ASSISTANT,
-                                                    visual = true,
-                                                ),
-                                                onClickCitation = handleClickCitation,
-                                            )
+                                    val split = settings.displaySetting.splitAssistantBubbles
+                                    val paragraphs = remember(content, split) {
+                                        if (split) splitMarkdownParagraphs(content).ifEmpty { listOf(content) }
+                                        else listOf(content)
+                                    }
+                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        paragraphs.fastForEachIndexed { index, paragraph ->
+                                            key(index) {
+                                                Surface(
+                                                    modifier = Modifier.animateContentSize(),
+                                                    shape = RoundedCornerShape(16.dp),
+                                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                                ) {
+                                                    MarkdownBlock(
+                                                        content = paragraph,
+                                                        modifier = Modifier.padding(8.dp),
+                                                        streaming = streamingText && index == paragraphs.lastIndex,
+                                                        onClickCitation = handleClickCitation,
+                                                    )
+                                                }
+                                            }
                                         }
                                     }
                                 } else {
                                     MarkdownBlock(
-                                        content = part.text.replaceRegexes(
-                                            assistant = assistant,
-                                            scope = AssistantAffectScope.ASSISTANT,
-                                            visual = true,
-                                        ),
+                                        content = content,
+                                        streaming = streamingText,
                                         onClickCitation = handleClickCitation,
-                                        modifier = Modifier
-                                            .animateContentSize()
+                                        modifier = Modifier.animateContentSize(),
                                     )
                                 }
                             }
                         }
-
-                        // 流式生成期间不启用 SelectionContainer：Markdown 在不断重渲染，
-                        // 内部可选择的 Text 会频繁注册/注销，与 Compose 选择工具栏在绘制阶段
-                        // 对 selectable 列表的排序产生并发修改，导致 ConcurrentModificationException。
-                        // 生成结束后内容稳定，再启用文本选择。
-                        if (loading) {
-                            textContent()
-                        } else {
-                            SelectionContainer {
-                                textContent()
-                            }
-                        }
+                        // Share one selection across paragraphs and nested code blocks, even during streaming.
+                        SelectableContent { textContent() }
                     }
 
                     is UIMessagePart.Video -> {

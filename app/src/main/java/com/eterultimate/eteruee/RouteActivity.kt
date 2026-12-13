@@ -3,6 +3,8 @@ package com.eterultimate.eteruee
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Intent
+import com.eterultimate.eteruee.ui.pages.home.HomePage
+import com.eterultimate.eteruee.ui.pages.home.ProfilePage
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -66,6 +68,7 @@ import com.eterultimate.eteruee.highlight.Highlighter
 import com.eterultimate.eteruee.highlight.LocalHighlighter
 import com.eterultimate.eteruee.data.datastore.Settings
 import com.eterultimate.eteruee.data.datastore.SettingsStore
+import com.eterultimate.eteruee.data.datastore.getCurrentChatModel
 import com.eterultimate.eteruee.data.db.DatabaseMigrationTracker
 import com.eterultimate.eteruee.data.db.MigrationState
 import com.eterultimate.eteruee.data.event.AppEvent
@@ -247,7 +250,11 @@ class RouteActivity : ComponentActivity() {
             else -> intent.getStringExtra("conversationId")?.let { Screen.Chat(it) }
         }
         if (destination != null && backStack.lastOrNull() != destination) {
-            backStack.add(destination)
+            if (destination is Screen.Chat && backStack.firstOrNull() == Screen.Home) {
+                Navigator(backStack).navigateToChat(destination)
+            } else {
+                backStack.add(destination)
+            }
         }
     }
 
@@ -291,7 +298,7 @@ class RouteActivity : ComponentActivity() {
         }
         val migrationState by DatabaseMigrationTracker.state.collectAsStateWithLifecycle()
 
-        val startScreen = Screen.Chat(
+        val startScreen = if (readBooleanPreference(IM_MODE_PREFERENCE, false)) Screen.Home else Screen.Chat(
             id = if (readBooleanPreference("create_new_conversation_on_start", true)) {
                 Uuid.random().toString()
             } else {
@@ -357,6 +364,9 @@ class RouteActivity : ComponentActivity() {
                                 slideOutHorizontally { it }
                         },
                         entryProvider = entryProvider {
+                            entry<Screen.QuickStart> { com.eterultimate.eteruee.ui.pages.quickstart.QuickStartPage() }
+                            entry<Screen.Home> { HomePage() }
+                            entry<Screen.Profile> { ProfilePage() }
                             entry<Screen.Chat>(
                                 metadata = NavDisplay.transitionSpec { fadeIn() togetherWith fadeOut() }
                                         + NavDisplay.popTransitionSpec { fadeIn() togetherWith fadeOut() }
@@ -365,7 +375,8 @@ class RouteActivity : ComponentActivity() {
                                     id = Uuid.parse(key.id),
                                     text = key.text,
                                     files = key.files.map { it.toUri() },
-                                    nodeId = key.nodeId?.let { Uuid.parse(it) }
+                                    nodeId = key.nodeId?.let { Uuid.parse(it) },
+                                    assistantId = key.assistantId?.let { Uuid.parse(it) },
                                 )
                             }
 
@@ -550,6 +561,11 @@ class RouteActivity : ComponentActivity() {
                             entry<Screen.RolePlay> {
                                 val navController = LocalNavController.current
                                 RolePlayMainPage(
+                                    onOpenChat = { chat ->
+                                        navController.navigate(
+                                            Screen.CharacterChat(chat.characterId.toString(), chat.chatId.toString())
+                                        )
+                                    },
                                     onCharacterClick = { character ->
                                         navController.navigate(Screen.CharacterEdit(character.id.toString()))
                                     },
@@ -590,6 +606,8 @@ class RouteActivity : ComponentActivity() {
                             entry<Screen.CharacterChat> { key ->
                                 val navController = LocalNavController.current
                                 RpChatPage(
+                                    defaultModel = settings.getCurrentChatModel(),
+                                    availableModels = settings.providers.filter { it.enabled }.flatMap { it.models },
                                     chatId = kotlin.uuid.Uuid.parse(key.chatId ?: key.characterId),
                                     onBackClick = {
                                         navController.popBackStack()
@@ -728,13 +746,25 @@ private fun String.isLocalNetworkEndpoint(): Boolean {
     return parts.size == 4 && parts[0] == 172 && parts[1] in 16..31
 }
 
+const val IM_MODE_PREFERENCE = "im_mode"
+
 sealed interface Screen : NavKey {
+    @Serializable
+    data object Home : Screen
+
+    @Serializable
+    data object Profile : Screen
+
+    @Serializable
+    data object QuickStart : Screen
+
     @Serializable
     data class Chat(
         val id: String,
         val text: String? = null,
         val files: List<String> = emptyList(),
-        val nodeId: String? = null
+        val nodeId: String? = null,
+        val assistantId: String? = null,
     ) : Screen
 
     @Serializable

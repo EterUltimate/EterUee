@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="chat_page_export_failed">导出失败：%1$s</string>
+  <string name="chat_page_export_include_reasoning">导出思维过程</string>
+  <string name="media_creation_page_save_to_gallery">保存到相册</string>
+  <string name="media_creation_page_gallery_write_failed">无法写入相册</string>
+  <string name="chat_request_out_of_memory">内存不足，无法构建请求。请移除部分大图或新建对话后重试。</string>
+</resources>

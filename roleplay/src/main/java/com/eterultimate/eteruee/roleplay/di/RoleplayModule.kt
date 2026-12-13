@@ -7,6 +7,7 @@ import com.eterultimate.eteruee.roleplay.data.local.RolePlayFileStorage
 import com.eterultimate.eteruee.roleplay.domain.service.CharacterService
 import com.eterultimate.eteruee.roleplay.domain.service.CharacterServiceImpl
 import com.eterultimate.eteruee.roleplay.domain.service.ChatService
+import com.eterultimate.eteruee.roleplay.domain.service.RoleplayComposer
 import com.eterultimate.eteruee.roleplay.domain.service.ChatServiceImpl
 import com.eterultimate.eteruee.roleplay.domain.service.GroupService
 import com.eterultimate.eteruee.roleplay.domain.service.GroupServiceImpl
@@ -87,14 +88,15 @@ val roleplayModule = module {
     single<ExtensionManager> { ExtensionManagerImpl() }
     single<PresetService> { PresetServiceImpl(androidContext(), get()) }
     single { RoleplaySubagentExecutor() }
+    single { RoleplayComposer(get(), get(), get(), get()) }
     
     // ViewModels
-    viewModel { CharacterListViewModel(get()) }
+    viewModel { CharacterListViewModel(get(), get(), get()) }
     viewModel { CharacterEditViewModel(get()) }
-    viewModel { ChatViewModel(get(), get(), get(), get(), get()) }
+    viewModel { ChatViewModel(get(), get(), get(), get(), get(), get(), get(), get()) }
     viewModel { WorldInfoListViewModel(get()) }
     viewModel { WorldInfoEditViewModel(get()) }
-    viewModel { GroupListViewModel(get()) }
+    viewModel { GroupListViewModel(get(), get()) }
     viewModel { GroupEditViewModel(get()) }
     viewModel { WorldInfoTestViewModel(get()) }
     viewModel { PresetListViewModel(get()) }

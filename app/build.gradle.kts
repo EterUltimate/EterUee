@@ -21,6 +21,13 @@ android {
 
     defaultConfig {
         applicationId = "com.eterultimate.eteruee"
+        // Only an explicitly opted-in build trusts certificate authorities installed by the user.
+        manifestPlaceholders["networkSecurityConfig"] =
+            if (providers.gradleProperty("eteruee.trustUserCa").orNull == "true") {
+                "@xml/network_security_config_user_ca"
+            } else {
+                "@xml/network_security_config"
+            }
         minSdk = 26
         targetSdk = 37
         versionCode = 175
@@ -309,6 +316,11 @@ dependencies {
 
     // jetbrains markdown parser
     implementation(libs.jetbrains.markdown)
+    implementation(platform(libs.bettertext.bom))
+    implementation(libs.bettertext.text)
+    implementation(libs.bettertext.markdown)
+    implementation(libs.bettertext.latex)
+    implementation(libs.bettertext.highlight)
 
     // okhttp
     implementation(libs.okhttp)
@@ -429,6 +441,7 @@ dependencies {
 
     // tests
     testImplementation(libs.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(platform(libs.androidx.compose.bom))

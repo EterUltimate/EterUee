@@ -100,7 +100,10 @@ import com.eterultimate.eteruee.ui.hooks.useEditState
 import com.eterultimate.eteruee.ui.theme.CustomColors
 import com.eterultimate.eteruee.utils.plus
 import org.koin.androidx.compose.koinViewModel
+import sh.calvin.reorderable.ReorderableColumn
 import sh.calvin.reorderable.ReorderableItem
+import androidx.compose.runtime.key
+import androidx.compose.ui.draw.scale
 import sh.calvin.reorderable.rememberReorderableLazyListState
 
 @Composable
@@ -892,14 +895,28 @@ private fun LorebookEditSheet(
                     }
                 }
 
-                book.entries.forEach { entry ->
-                    RegexInjectionEntryCard(
-                        entry = entry,
-                        onEdit = { entryEditState.open(entry) },
-                        onDelete = {
-                            onEdit(book.copy(entries = book.entries - entry))
+                ReorderableColumn(
+                    list = book.entries,
+                    onSettle = { fromIndex, toIndex ->
+                        val entries = book.entries.toMutableList().apply {
+                            add(toIndex, removeAt(fromIndex))
                         }
-                    )
+                        onEdit(book.copy(entries = entries))
+                    },
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) { _, entry, isDragging ->
+                    key(entry.id) {
+                        ReorderableItem(modifier = Modifier.fillMaxWidth()) {
+                            RegexInjectionEntryCard(
+                                entry = entry,
+                                modifier = Modifier
+                                    .scale(if (isDragging) 0.96f else 1f)
+                                    .longPressDraggableHandle(enabled = book.entries.size > 1),
+                                onEdit = { entryEditState.open(entry) },
+                                onDelete = { onEdit(book.copy(entries = book.entries - entry)) }
+                            )
+                        }
+                    }
                 }
             }
 
@@ -932,10 +949,11 @@ private fun LorebookEditSheet(
 @Composable
 private fun RegexInjectionEntryCard(
     entry: PromptInjection.RegexInjection,
+    modifier: Modifier = Modifier,
     onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
-    Card(modifier = Modifier.fillMaxWidth()) {
+    Card(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()

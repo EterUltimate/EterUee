@@ -1,10 +1,11 @@
 package com.eterultimate.eteruee.data.ai.tools
 
-import android.util.Log
 import com.jcraft.jsch.ChannelExec
-import com.jcraft.jsch.JSch
-import com.jcraft.jsch.Session
-import com.jcraft.jsch.UserInfo
+import com.eterultimate.eteruee.workspace.SshConnection
+import com.eterultimate.eteruee.workspace.SshEndpoint
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runInterruptible
+import java.io.ByteArrayOutputStream
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
@@ -16,14 +17,12 @@ import com.eterultimate.eteruee.ai.ui.UIMessagePart
 
 object SshTools {
 
-    private const val TAG = "SshTools"
-
     fun createSshExecuteTool(): Tool = Tool(
         name = "ssh_execute",
         description = """
             Execute a command on a remote server via SSH.
             Provide connection details (host, username) and the command to run.
-            Supports password and private key authentication.
+            Supports password or private key authentication, optionally through a jump host with both verified SHA256 fingerprints.
             Returns the command's stdout, stderr, and exit code.
             Use this to run shell commands, check server status, manage files, etc.
         """.trimIndent().replace("\n", " "),
@@ -54,6 +53,24 @@ object SshTools {
                     put("passphrase", buildJsonObject {
                         put("type", "string")
                         put("description", "Passphrase for the private key (if encrypted)")
+                    })
+                    mapOf(
+                        "hostFingerprint" to "Target host SHA256 fingerprint (required with jumpHost)",
+                        "jumpHost" to "Optional SSH jump host",
+                        "jumpUsername" to "Jump host login",
+                        "jumpPassword" to "Jump host password (or use jumpPrivateKey)",
+                        "jumpPrivateKey" to "Jump host PEM key",
+                        "jumpPassphrase" to "Jump key passphrase",
+                        "jumpFingerprint" to "Verified jump host SHA256 fingerprint",
+                    ).forEach { (name, description) ->
+                        put(name, buildJsonObject {
+                            put("type", "string")
+                            put("description", description)
+                        })
+                    }
+                    put("jumpPort", buildJsonObject {
+                        put("type", "integer")
+                        put("default", 22)
                     })
                     put("command", buildJsonObject {
                         put("type", "string")
@@ -87,16 +104,20 @@ object SshTools {
                 error("Either password or privateKey must be provided")
             }
 
-            val result = executeSshCommand(
-                host = host,
-                port = port,
-                username = username,
-                password = password,
-                privateKey = privateKey,
-                passphrase = passphrase,
-                command = command,
-                timeoutSeconds = timeout,
-            )
+            fun field(name: String) = jsonObject[name]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+            val target = SshEndpoint(host, port, username, password, privateKey, passphrase, field("hostFingerprint"))
+            val jump = field("jumpHost")?.let {
+                require(target.fingerprint != null && field("jumpFingerprint") != null) {
+                    "Verified SHA256 fingerprints for both hosts are required when using a jump host."
+                }
+                SshEndpoint(
+                    it, field("jumpPort")?.toInt() ?: 22, field("jumpUsername") ?: error("Missing jumpUsername"),
+                    field("jumpPassword"), field("jumpPrivateKey"), field("jumpPassphrase"), field("jumpFingerprint"),
+                )
+            }
+            val result = runInterruptible(Dispatchers.IO) {
+                executeSshCommand(target, jump, command, timeout.coerceIn(1, 600))
+            }
 
             val payload = buildJsonObject {
                 put("stdout", result.stdout)
@@ -115,99 +136,51 @@ object SshTools {
         val exitCode: Int,
     )
 
+    private class CommandOutput : ByteArrayOutputStream() {
+        @Synchronized
+        override fun write(b: ByteArray, off: Int, len: Int) {
+            super.write(b, off, minOf(len, 256 * 1024 - count))
+        }
+
+        @Synchronized
+        override fun write(b: Int) {
+            if (count < 256 * 1024) super.write(b)
+        }
+    }
+
     private fun executeSshCommand(
-        host: String,
-        port: Int,
-        username: String,
-        password: String?,
-        privateKey: String?,
-        passphrase: String?,
+        target: SshEndpoint,
+        jump: SshEndpoint?,
         command: String,
         timeoutSeconds: Int,
     ): SshResult {
-        var session: Session? = null
-        var channel: ChannelExec? = null
-
         try {
-            val jsch = JSch()
-
-            // 私钥认证
-            if (!privateKey.isNullOrBlank()) {
-                val keyBytes = privateKey.toByteArray(Charsets.UTF_8)
-                if (!passphrase.isNullOrBlank()) {
-                    jsch.addIdentity("ssh_key", keyBytes, null, passphrase.toByteArray(Charsets.UTF_8))
-                } else {
-                    jsch.addIdentity("ssh_key", keyBytes, null, null)
-                }
-            }
-
-            session = jsch.getSession(username, host, port)
-
-            // 密码认证
-            if (!password.isNullOrBlank() && privateKey.isNullOrBlank()) {
-                session.setPassword(password)
-            }
-
-            // 严格主机密钥检查 — 首次连接自动接受
-            session.setConfig("StrictHostKeyChecking", "no")
-            session.setConfig("PreferredAuthentications", "publickey,password")
-
-            // 连接超时
-            session.timeout = timeoutSeconds * 1000
-
-            // 密码交互回调
-            session.userInfo = object : UserInfo {
-                override fun getPassword(): String? = password
-                override fun getPassphrase(): String? = passphrase
-                override fun promptYesNo(message: String?): Boolean = true
-                override fun promptPassphrase(message: String?): Boolean = !passphrase.isNullOrBlank()
-                override fun promptPassword(message: String?): Boolean = !password.isNullOrBlank()
-                override fun showMessage(message: String?) {
-                    Log.d(TAG, "SSH: $message")
-                }
-            }
-
-            session.connect(timeoutSeconds * 1000)
-
-            channel = session.openChannel("exec") as ChannelExec
-            channel.setCommand(command)
-            channel.setPty(false)
-            channel.connect(timeoutSeconds * 1000)
-
-            // 读取 stdout
-            val stdout = channel.inputStream.bufferedReader(Charsets.UTF_8).readText()
-            // 读取 stderr
-            val stderr = channel.errStream.bufferedReader(Charsets.UTF_8).readText()
-
-            // 等待命令执行完成
-            val deadline = System.currentTimeMillis() + timeoutSeconds * 1000L
-            while (!channel.isClosed) {
-                if (System.currentTimeMillis() > deadline) {
-                    channel.disconnect()
+            SshConnection.open(target, jump, timeoutSeconds).use { connection ->
+                val channel = connection.session.openChannel("exec") as ChannelExec
+                try {
+                    val stdout = CommandOutput()
+                    val stderr = CommandOutput()
+                    channel.setCommand(command)
+                    channel.setPty(false)
+                    channel.setOutputStream(stdout)
+                    channel.setErrStream(stderr)
+                    channel.connect(timeoutSeconds * 1000)
+                    val deadline = System.nanoTime() + timeoutSeconds * 1_000_000_000L
+                    while (!channel.isClosed && System.nanoTime() < deadline) Thread.sleep(100)
+                    val done = channel.isClosed
                     return SshResult(
-                        stdout = stdout,
-                        stderr = stderr + "\n[TIMEOUT] Command timed out after ${timeoutSeconds}s",
-                        exitCode = -1,
+                        stdout = stdout.toString("UTF-8"),
+                        stderr = stderr.toString("UTF-8") + if (done) "" else "\n[TIMEOUT] Command timed out",
+                        exitCode = if (done) channel.exitStatus else -1,
                     )
+                } finally {
+                    channel.disconnect()
                 }
-                Thread.sleep(100)
             }
-
-            return SshResult(
-                stdout = stdout,
-                stderr = stderr,
-                exitCode = channel.exitStatus,
-            )
+        } catch (interrupted: InterruptedException) {
+            throw interrupted
         } catch (e: Exception) {
-            Log.e(TAG, "SSH execution failed", e)
-            return SshResult(
-                stdout = "",
-                stderr = e.message ?: e.javaClass.simpleName,
-                exitCode = -1,
-            )
-        } finally {
-            channel?.disconnect()
-            session?.disconnect()
+            return SshResult("", e.message ?: e.javaClass.simpleName, -1)
         }
     }
 }

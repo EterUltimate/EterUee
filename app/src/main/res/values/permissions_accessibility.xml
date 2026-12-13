@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="permission_notification_card_desc">Allow notifications to see the progress of background tasks such as AI generation and the web server</string>
+  <string name="setting_page_preferences_notification_battery_optimization">Ignore battery optimization</string>
+  <string name="setting_page_preferences_notification_battery_optimization_on">Allowed. Background generation is less likely to be stopped by the system</string>
+  <string name="setting_page_preferences_notification_battery_optimization_off">Not allowed. The system may stop background generation to save battery</string>
+  <string name="chat_page_select_messages_to_export">Select messages to export</string>
+  <string name="chat_page_clear_selection">Clear selection</string>
+  <string name="chat_page_select_all">Select all</string>
+  <string name="chat_page_open_conversation_list">Conversation list</string>
+  <string name="chat_page_new_conversation">New conversation</string>
+  <string name="clear">Clear</string>
+  <string name="compress_context_decrease">Decrease</string>
+  <string name="compress_context_increase">Increase</string>
+  <string name="conversation_list_generating">Generating</string>
+  <string name="chat_message_previous_branch">Previous branch</string>
+  <string name="chat_message_next_branch">Next branch</string>
+  <string name="error_card_copy_message">Copy error message</string>
+  <string name="conversation_list_pinned">Pinned</string>
+  <string name="media_creation_page_new_session">New session</string>
+  <string name="media_creation_page_add_reference_image">Add reference image</string>
+  <string name="media_creation_page_copy_prompt">Copy prompt</string>
+  <string name="setting_provider_page_remove_provider_override">Remove provider override</string>
+  <string name="refresh">Refresh</string>
+  <string name="webview_page_forward">Forward</string>
+  <string name="select_toggle_options">Show options</string>
+  <string name="permission_local_network_card_desc">Required to connect to self-hosted services on your local network, and to let other devices access the web server</string>
+</resources>

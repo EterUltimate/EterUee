@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="permission_notification_card_desc">Erlaube Benachrichtigungen, um den Fortschritt von Hintergrundaufgaben wie KI-Generierung und Webserver zu sehen</string>
+  <string name="setting_page_preferences_notification_battery_optimization">Akkuoptimierung ignorieren</string>
+  <string name="setting_page_preferences_notification_battery_optimization_on">Zugelassen. Die Hintergrundgenerierung wird vom System seltener beendet</string>
+  <string name="setting_page_preferences_notification_battery_optimization_off">Nicht erlaubt. Das System kann die Generierung im Hintergrund stoppen, um Akku zu sparen</string>
+  <string name="chat_page_select_messages_to_export">Nachrichten zum Exportieren auswählen</string>
+  <string name="chat_page_clear_selection">Auswahl aufheben</string>
+  <string name="chat_page_select_all">Alle auswählen</string>
+  <string name="chat_page_open_conversation_list">Unterhaltungsliste</string>
+  <string name="chat_page_new_conversation">Neue Unterhaltung</string>
+  <string name="clear">Leeren</string>
+  <string name="compress_context_decrease">Verringern</string>
+  <string name="compress_context_increase">Erhöhen</string>
+  <string name="conversation_list_generating">Wird generiert</string>
+  <string name="chat_message_previous_branch">Vorheriger Zweig</string>
+  <string name="chat_message_next_branch">Nächster Zweig</string>
+  <string name="error_card_copy_message">Fehlermeldung kopieren</string>
+  <string name="conversation_list_pinned">Angepinnt</string>
+  <string name="media_creation_page_new_session">Neue Sitzung</string>
+  <string name="media_creation_page_add_reference_image">Referenzbild hinzufügen</string>
+  <string name="media_creation_page_copy_prompt">Prompt kopieren</string>
+  <string name="setting_provider_page_remove_provider_override">Anbieter-Überschreibung entfernen</string>
+  <string name="refresh">Aktualisieren</string>
+  <string name="webview_page_forward">Vorwärts</string>
+  <string name="select_toggle_options">Optionen anzeigen</string>
+  <string name="permission_local_network_card_desc">Erforderlich, um eine Verbindung zu selbst gehosteten Diensten im lokalen Netzwerk herzustellen und anderen Geräten den Zugriff auf den Webserver zu ermöglichen</string>
+</resources>

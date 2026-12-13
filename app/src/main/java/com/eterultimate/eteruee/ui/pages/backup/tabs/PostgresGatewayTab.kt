@@ -29,13 +29,14 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -56,7 +57,7 @@ fun PostgresGatewayTab(vm: BackupVM) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     val config = settings.postgresGatewayConfig
     val toaster = LocalToaster.current
-    val context = LocalContext.current
+    val resources by rememberUpdatedState(LocalResources.current)
     val scope = rememberCoroutineScope()
     var isBackingUp by remember { mutableStateOf(false) }
 
@@ -192,13 +193,13 @@ fun PostgresGatewayTab(vm: BackupVM) {
                         try {
                             vm.testPostgresGateway()
                             toaster.show(
-                                context.getString(R.string.backup_page_connection_success),
+                                resources.getString(R.string.backup_page_connection_success),
                                 type = ToastType.Success
                             )
                         } catch (e: Exception) {
                             e.printStackTrace()
                             toaster.show(
-                                context.getString(
+                                resources.getString(
                                     R.string.backup_page_connection_failed,
                                     e.message ?: ""
                                 ),
@@ -218,13 +219,13 @@ fun PostgresGatewayTab(vm: BackupVM) {
                         runCatching {
                             vm.backupToPostgresGateway()
                             toaster.show(
-                                context.getString(R.string.backup_page_backup_success),
+                                resources.getString(R.string.backup_page_backup_success),
                                 type = ToastType.Success
                             )
                         }.onFailure {
                             it.printStackTrace()
                             toaster.show(
-                                it.message ?: context.getString(R.string.backup_page_unknown_error),
+                                it.message ?: resources.getString(R.string.backup_page_unknown_error),
                                 type = ToastType.Error
                             )
                         }

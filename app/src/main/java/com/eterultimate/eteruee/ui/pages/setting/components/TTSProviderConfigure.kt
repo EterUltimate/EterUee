@@ -58,6 +58,7 @@ fun TTSProviderConfigure(
                     is TTSProviderSetting.Step -> "Step"
                     is TTSProviderSetting.ElevenLabs -> "ElevenLabs"
                     is TTSProviderSetting.Volcengine -> "火山引擎"
+                    is TTSProviderSetting.DeepSeek -> "DeepSeek"
                 },
                 options = providers,
                 readOnly = true,
@@ -75,6 +76,7 @@ fun TTSProviderConfigure(
                         TTSProviderSetting.ElevenLabs::class -> "ElevenLabs"
                         TTSProviderSetting.Step::class -> "Step"
                         TTSProviderSetting.Volcengine::class -> "火山引擎"
+                        TTSProviderSetting.DeepSeek::class -> "DeepSeek"
                         else -> providerClass.simpleName ?: "Unknown"
                     }
                 },
@@ -132,6 +134,8 @@ fun TTSProviderConfigure(
 
                         TTSProviderSetting.Volcengine::class -> TTSProviderSetting.Volcengine(id = setting.id)
 
+                        TTSProviderSetting.DeepSeek::class -> TTSProviderSetting.DeepSeek(id = setting.id)
+
                         else -> setting
                     }
                     onValueChange(newSetting)
@@ -167,6 +171,7 @@ fun TTSProviderConfigure(
             is TTSProviderSetting.ElevenLabs -> ElevenLabsTTSConfiguration(setting, onValueChange)
             is TTSProviderSetting.Step -> StepTTSConfiguration(setting, onValueChange)
             is TTSProviderSetting.Volcengine -> VolcengineTTSConfiguration(setting, onValueChange)
+            is TTSProviderSetting.DeepSeek -> DeepSeekTTSConfiguration(setting, onValueChange)
         }
     }
 }
@@ -1217,6 +1222,56 @@ private fun VolcengineTTSConfiguration(
             value = setting.speechRate,
             onValueChange = { onValueChange(setting.copy(speechRate = it.coerceIn(-50, 100))) },
             modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+@Composable
+private fun DeepSeekTTSConfiguration(
+    setting: TTSProviderSetting.DeepSeek,
+    onValueChange: (TTSProviderSetting) -> Unit
+) {
+    FormItem(
+        label = { Text(stringResource(R.string.setting_tts_page_api_key)) },
+        description = { Text("DeepSeek 开放平台的 API Key") }
+    ) {
+        OutlinedTextField(
+            value = setting.apiKey,
+            onValueChange = { onValueChange(setting.copy(apiKey = it)) },
+            modifier = Modifier.fillMaxWidth(),
+            visualTransformation = PasswordVisualTransformation(),
+            singleLine = true,
+        )
+    }
+
+    FormItem(
+        label = { Text(stringResource(R.string.setting_tts_page_base_url)) },
+        description = { Text("请求地址为 {Base URL}/v1/tools/tts") }
+    ) {
+        OutlinedTextField(
+            value = setting.baseUrl,
+            onValueChange = { onValueChange(setting.copy(baseUrl = it)) },
+            modifier = Modifier.fillMaxWidth(),
+            placeholder = { Text("https://api.deepseek.com") },
+            singleLine = true,
+        )
+    }
+
+    val voices = listOf(
+        "stella" to "Stella（女声）",
+        "tide" to "Tide（男声）",
+    )
+    FormItem(
+        label = { Text(stringResource(R.string.setting_tts_page_voice)) },
+        description = { Text("语种根据文本自动识别，不支持调节语速") }
+    ) {
+        SelectTextField(
+            value = setting.voiceId,
+            options = voices,
+            onValueChange = { onValueChange(setting.copy(voiceId = it)) },
+            onOptionSelected = { (voiceId, _) -> onValueChange(setting.copy(voiceId = voiceId)) },
+            optionToString = { (_, label) -> label },
+            modifier = Modifier.fillMaxWidth()
         )
     }
 }

@@ -3,12 +3,15 @@ package com.eterultimate.eteruee.roleplay.domain.service
 import android.net.Uri
 import com.eterultimate.eteruee.roleplay.data.model.WorldInfo
 import com.eterultimate.eteruee.roleplay.data.model.WorldInfoEntry
+import com.eterultimate.eteruee.roleplay.data.model.WorldInfoSummary
 import kotlinx.coroutines.flow.Flow
 
 /**
  * 世界书服务接口
  */
 interface WorldInfoService {
+    suspend fun inventory(): List<WorldInfoSummary>
+
     /**
      * 获取所有世界书
      */

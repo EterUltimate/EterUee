@@ -20,8 +20,10 @@ class TokenServiceImpl : TokenService {
         // 平均每个 token 的字符数（中文/日文）
         private const val AVG_CHARS_PER_TOKEN_CN = 1.5
         
-        // 中英文分界阈值（CJK 字符 Unicode 范围）
-        private val CJK_REGEX = Regex("[\\u4e00-\\u9fff\\u3040-\\u30ff\\u3400-\\u4dbf\\uf900-\\ufaff]")
+        private fun isCjk(char: Char): Boolean = when (char.code) {
+            in 0x4e00..0x9fff, in 0x3040..0x30ff, in 0x3400..0x4dbf, in 0xf900..0xfaff -> true
+            else -> false
+        }
     }
     
     override fun estimateTokens(text: String): Int {
@@ -32,7 +34,7 @@ class TokenServiceImpl : TokenService {
         var otherCount = 0
         
         for (char in text) {
-            if (CJK_REGEX.matches(char.toString())) {
+            if (isCjk(char)) {
                 cjkCount++
             } else {
                 otherCount++

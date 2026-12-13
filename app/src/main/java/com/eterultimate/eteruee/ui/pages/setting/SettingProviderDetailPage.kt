@@ -85,7 +85,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.util.fastFilter
+import com.eterultimate.eteruee.ai.provider.filterByKeywords
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dokar.sonner.ToastType
 import kotlinx.coroutines.CoroutineScope
@@ -119,7 +119,7 @@ import com.eterultimate.eteruee.ui.hooks.useEditState
 import com.eterultimate.eteruee.ui.pages.assistant.detail.CustomBodies
 import com.eterultimate.eteruee.ui.pages.assistant.detail.CustomHeaders
 import com.eterultimate.eteruee.ui.pages.setting.components.ProviderConfigure
-import com.eterultimate.eteruee.ui.pages.setting.components.ProviderConnectionTester
+import com.eterultimate.eteruee.ui.pages.setting.components.ProviderConnectionTestDialog
 import com.eterultimate.eteruee.ui.pages.setting.components.SettingProviderBalanceOption
 import com.eterultimate.eteruee.ui.pages.setting.components.isUsingDefaultBaseUrl
 import com.eterultimate.eteruee.ui.pages.setting.components.resetBaseUrlToDefault
@@ -259,6 +259,10 @@ private fun SettingProviderConfigPage(
 ) {
     var internalProvider by remember(provider) { mutableStateOf(provider) }
     var showDeleteDialog by remember { mutableStateOf(false) }
+    var showTestDialog by remember { mutableStateOf(false) }
+    if (showTestDialog) {
+        ProviderConnectionTestDialog(internalProvider) { showTestDialog = false }
+    }
 
     Column(
         modifier = Modifier
@@ -275,7 +279,7 @@ private fun SettingProviderConfigPage(
             }
         )
 
-        if (internalProvider is ProviderSetting.OpenAI) {
+        if ((internalProvider as? ProviderSetting.OpenAI)?.useChatGptAccount == false) {
             SettingProviderBalanceOption(
                 provider = internalProvider,
                 balanceOption = internalProvider.balanceOption,
@@ -289,9 +293,9 @@ private fun SettingProviderConfigPage(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            ProviderConnectionTester(
-                internalProvider = internalProvider,
-            )
+            IconButton(onClick = { showTestDialog = true }) {
+                Icon(HugeIcons.Connect, stringResource(R.string.setting_provider_page_test_connection))
+            }
 
             Spacer(Modifier.weight(1f))
 
@@ -301,7 +305,7 @@ private fun SettingProviderConfigPage(
                         showDeleteDialog = true
                     },
                 ) {
-                    Icon(HugeIcons.Delete01, null)
+                    Icon(HugeIcons.Delete01, stringResource(R.string.delete))
                 }
             }
 
@@ -339,6 +343,9 @@ private fun SettingProviderConfigPage(
 
     // Delete confirmation dialog
     if (showDeleteDialog) {
+        val context = LocalContext.current.applicationContext
+        val client = koinInject<okhttp3.OkHttpClient>()
+        val appScope = koinInject<com.eterultimate.eteruee.AppScope>()
         AlertDialog(
             onDismissRequest = { showDeleteDialog = false },
             title = {
@@ -356,6 +363,12 @@ private fun SettingProviderConfigPage(
                 TextButton(
                     onClick = {
                         showDeleteDialog = false
+                        if (provider is ProviderSetting.OpenAI) {
+                            appScope.launch {
+                                com.eterultimate.eteruee.ai.provider.providers.chatgpt.ChatGPTAccount(context, client)
+                                    .logout(provider.id)
+                            }
+                        }
                         onDelete()
                     }
                 ) {
@@ -383,7 +396,8 @@ private fun ModelList(
     onUpdateProvider: (ProviderSetting) -> Unit
 ) {
     val providerManager = koinInject<ProviderManager>()
-    val modelList by produceState(emptyList(), providerSetting) {
+    var refreshKey by remember { mutableStateOf(0) }
+    val modelList by produceState(emptyList(), providerSetting, refreshKey) {
         runCatching {
             println("loading models...")
             value = providerManager.getProviderByType(providerSetting)
@@ -474,6 +488,7 @@ private fun ModelList(
                 .offset(y = -ScreenOffset),
         ) {
             AddModelButton(
+                onRefresh = { refreshKey++ },
                 models = modelList,
                 selectedModels = providerSetting.models,
                 onAddModel = {
@@ -614,6 +629,20 @@ private fun ModelSettingsForm(
                         )
 
                         if (model.type == ModelType.CHAT) {
+                            OutlinedTextField(
+                                value = model.contextLengthOverride?.toString().orEmpty(),
+                                onValueChange = { text ->
+                                    if (text.isEmpty()) onModelChange(model.copy(contextLengthOverride = null))
+                                    else text.toIntOrNull()?.takeIf { it > 0 }?.let {
+                                        onModelChange(model.copy(contextLengthOverride = it))
+                                    }
+                                },
+                                label = { Text(stringResource(R.string.sync_provider_context_length)) },
+                                placeholder = { Text(model.contextLength.toString()) },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
                             ModalAbilitySelector(
                                 abilities = model.abilities,
                                 onUpdateAbilities = {
@@ -673,6 +702,7 @@ private fun ModelSettingsForm(
 
 @Composable
 private fun AddModelButton(
+    onRefresh: () -> Unit,
     models: List<Model>,
     selectedModels: List<Model>,
     expanded: Boolean,
@@ -691,6 +721,7 @@ private fun AddModelButton(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         ModelPicker(
+            onRefresh = onRefresh,
             models = models,
             selectedModels = selectedModels,
             onModelSelected = { model ->
@@ -836,6 +867,7 @@ private fun AddModelButton(
 
 @Composable
 private fun ModelPicker(
+    onRefresh: () -> Unit,
     models: List<Model>,
     selectedModels: List<Model>,
     onModelSelected: (Model) -> Unit,
@@ -850,17 +882,7 @@ private fun ModelPicker(
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         ) {
             var filterText by remember { mutableStateOf("") }
-            val filterKeywords = filterText.split(" ").filter { it.isNotBlank() }
-            val filteredModels = models.fastFilter {
-                if (filterKeywords.isEmpty()) {
-                    true
-                } else {
-                    filterKeywords.all { keyword ->
-                        it.modelId.contains(keyword, ignoreCase = true) ||
-                            it.displayName.contains(keyword, ignoreCase = true)
-                    }
-                }
-            }
+            val filteredModels = models.filterByKeywords(filterText)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -882,6 +904,9 @@ private fun ModelPicker(
                         style = MaterialTheme.typography.titleMedium
                     )
 
+                    IconButton(onClick = onRefresh) {
+                        Icon(HugeIcons.Refresh03, stringResource(R.string.sync_provider_refresh_models))
+                    }
                     val unselectedCount = filteredModels.count { model ->
                         selectedModels.none { it.modelId == model.modelId }
                     }
@@ -1477,14 +1502,14 @@ private fun ProviderOverrideSettings(
                                 showProviderConfig = true
                             }
                         ) {
-                            Icon(HugeIcons.Tools, contentDescription = "Edit override")
+                            Icon(HugeIcons.Tools, contentDescription = stringResource(R.string.setting_provider_page_configure_provider_override))
                         }
                         IconButton(
                             onClick = {
                                 onUpdateProviderOverride(null)
                             }
                         ) {
-                            Icon(HugeIcons.Cancel01, contentDescription = "Remove override")
+                            Icon(HugeIcons.Cancel01, contentDescription = stringResource(R.string.setting_provider_page_remove_provider_override))
                         }
                     }
                 }
@@ -1502,7 +1527,7 @@ private fun ProviderOverrideSettings(
                 },
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Icon(HugeIcons.Add01, contentDescription = null)
+                Icon(HugeIcons.Add01, contentDescription = stringResource(R.string.add))
                 Spacer(modifier = Modifier.size(8.dp))
                 Text(stringResource(R.string.setting_provider_page_add_provider_override))
             }

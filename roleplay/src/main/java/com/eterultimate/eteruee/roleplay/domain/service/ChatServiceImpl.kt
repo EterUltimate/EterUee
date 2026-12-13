@@ -134,6 +134,13 @@ class ChatServiceImpl(
         }
     }
 
+    override suspend fun saveGenerationSettings(chatId: Uuid, settings: GenerationSettings) {
+        withContext(Dispatchers.IO) {
+            val chat = requireNotNull(getChatById(chatId))
+            if (settings != chat.generation) persistChat(chat.copy(generation = settings))
+        }
+    }
+
     override suspend fun togglePin(chatId: Uuid): Result<Boolean> {
         return withContext(Dispatchers.IO) {
             try {
@@ -162,6 +169,11 @@ class ChatServiceImpl(
 
             messages.map { it.toMessageNode() }
         }
+    }
+
+    override suspend fun loadLatestMessages(chatId: Uuid, limit: Int): List<ChatMessage> {
+        val chat = getChatById(chatId) ?: return emptyList()
+        return withContext(Dispatchers.IO) { fileStorage.loadLatestMessages(activeChatFile(chat), limit) }
     }
 
     override suspend fun appendUserMessage(chatId: Uuid, content: String): Result<ChatMessage> {
@@ -489,10 +501,10 @@ class ChatServiceImpl(
 
             branchIds(chat).map { nodeId ->
                 val branchFile = branchChatFile(chat, nodeId)
-                val messages = fileStorage.loadMessagesFromJsonl(branchFile)
+                val messages = fileStorage.loadLatestMessages(branchFile, 1)
                 MessageNode(
                     id = nodeId,
-                    messages = messages.takeLast(1),
+                    messages = messages,
                     selectedIndex = 0,
                     branchLabel = if (nodeId == chat.chatId) {
                         "Main"

@@ -16,6 +16,18 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import com.eterultimate.eteruee.ai.provider.providers.chatgpt.ChatGPTAccount
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import okhttp3.OkHttpClient
+import org.koin.compose.koinInject
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -23,6 +35,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.dokar.sonner.ToastType
 import com.eterultimate.eteruee.ai.provider.ProviderSetting
+import com.eterultimate.eteruee.data.datastore.recommendationForDisplay
 import com.eterultimate.eteruee.R
 import com.eterultimate.eteruee.data.datastore.DEFAULT_PROVIDERS
 import com.eterultimate.eteruee.ui.context.LocalToaster
@@ -248,7 +261,7 @@ private fun ColumnScope.ProviderConfigureOpenAI(
 ) {
     val toaster = LocalToaster.current
 
-    provider.description()
+    provider.recommendationForDisplay().description()
 
     Row(
         verticalAlignment = Alignment.CenterVertically
@@ -268,6 +281,71 @@ private fun ColumnScope.ProviderConfigureOpenAI(
         label = { Text(stringResource(R.string.setting_provider_page_name)) },
         modifier = Modifier.fillMaxWidth(),
     )
+
+    if (!provider.builtIn || provider.useChatGptAccount || provider.baseUrl == "https://api.openai.com/v1") {
+        val context = LocalContext.current
+        val client = koinInject<OkHttpClient>()
+        val account = remember(context, client) { ChatGPTAccount(context, client) }
+        val scope = rememberCoroutineScope()
+        var busy by remember(provider.id) { mutableStateOf(false) }
+        var signedIn by remember(provider.id) { mutableStateOf<Boolean?>(null) }
+        val latestProvider by rememberUpdatedState(provider)
+        LaunchedEffect(provider.id, provider.useChatGptAccount) {
+            signedIn = provider.useChatGptAccount && account.isSignedIn(provider.id)
+        }
+        val failed = stringResource(R.string.sync_provider_oauth_failed)
+        val login = stringResource(R.string.sync_provider_oauth_login)
+        val logout = stringResource(R.string.sync_provider_oauth_logout)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                enabled = !busy,
+                onClick = {
+                    scope.launch {
+                        busy = true
+                        try {
+                            account.login(provider.id)
+                            signedIn = true
+                            onEdit(latestProvider.copy(
+                                name = if (latestProvider.name == "OpenAI") "ChatGPT" else latestProvider.name,
+                                useChatGptAccount = true,
+                            ))
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            toaster.show(failed, type = ToastType.Error)
+                        } finally {
+                            busy = false
+                        }
+                    }
+                }
+            ) { Text(login) }
+            if (provider.useChatGptAccount) {
+                OutlinedButton(enabled = !busy, onClick = {
+                    scope.launch {
+                        busy = true
+                        try {
+                            account.logout(provider.id)
+                            signedIn = false
+                            onEdit(latestProvider.copy(useChatGptAccount = false))
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            toaster.show(failed, type = ToastType.Error)
+                        } finally {
+                            busy = false
+                        }
+                    }
+                }) { Text(logout) }
+            }
+        }
+        if (provider.useChatGptAccount) {
+            if (signedIn != null) {
+                Text(stringResource(if (signedIn == true) R.string.sync_provider_oauth_active
+                    else R.string.sync_provider_oauth_login))
+            }
+            return
+        }
+    }
 
     OutlinedTextField(
         value = provider.apiKey,
@@ -335,7 +413,7 @@ private fun ColumnScope.ProviderConfigureClaude(
     provider: ProviderSetting.Claude,
     onEdit: (provider: ProviderSetting.Claude) -> Unit
 ) {
-    provider.description()
+    provider.recommendationForDisplay().description()
 
     Row(
         verticalAlignment = Alignment.CenterVertically
@@ -430,7 +508,7 @@ private fun ColumnScope.ProviderConfigureGoogle(
         }
     }
 
-    provider.description()
+    provider.recommendationForDisplay().description()
 
     Row(
         verticalAlignment = Alignment.CenterVertically
@@ -463,6 +541,18 @@ private fun ColumnScope.ProviderConfigureGoogle(
         )
     }
 
+    if (!provider.vertexAI || provider.useServiceAccount) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                if (provider.vertexAI) "Interactions API (Beta) · global / us / eu" else "Interactions API (Beta)",
+                modifier = Modifier.weight(1f)
+            )
+            Checkbox(
+                checked = provider.useInteractionsApi,
+                onCheckedChange = { onEdit(provider.copy(useInteractionsApi = it)) }
+            )
+        }
+    }
     if (!(provider.vertexAI && provider.useServiceAccount)) {
         OutlinedTextField(
             value = provider.apiKey,

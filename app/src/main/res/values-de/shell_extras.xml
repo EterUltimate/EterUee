@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="sync_shell_workspace">Arbeitsbereich</string>
+  <string name="sync_shell_running_notification">Hintergrundbefehle laufen: %1$d</string>
+  <string name="sync_shell_tasks">Hintergrundaufgaben: %1$d laufen</string>
+  <string name="sync_shell_completed">Abgeschlossen</string>
+  <string name="sync_shell_stop">Stopp</string>
+  <string name="sync_shell_remove">Entfernen</string>
+  <string name="sync_shell_ssh_jump">Über einen Jump-Host verbinden</string>
+  <string name="sync_shell_ssh_changed">Hostschlüssel geändert</string>
+</resources>

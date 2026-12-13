@@ -1,4 +1,4 @@
-﻿package com.eterultimate.eteruee.ui.hooks
+package com.eterultimate.eteruee.ui.hooks
 
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.WindowInsets
@@ -9,6 +9,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalDensity
@@ -16,23 +17,24 @@ import androidx.compose.ui.platform.LocalDensity
 @Composable
 fun ImeLazyListAutoScroller(
     lazyListState: LazyListState,
+    // 键盘高度变化 delta 时要不要跟着滚；不滚时高度照样记下，下次按新的差值算
+    canScroll: (delta: Int) -> Boolean = { true },
 ) {
     val ime = WindowInsets.ime
     val localDensity = LocalDensity.current
     var imeHeigh by remember { mutableIntStateOf(0) }
+    val currentCanScroll by rememberUpdatedState(canScroll)
     LaunchedEffect(Unit) {
         snapshotFlow {
             ime.getBottom(localDensity)
         }.collect { keyboardHeight ->
             if (keyboardHeight > 0) {
-                if (imeHeigh < keyboardHeight) {
-                    lazyListState.scrollBy((keyboardHeight - imeHeigh).toFloat())
-                } else {
-                    lazyListState.scrollBy((keyboardHeight - imeHeigh).toFloat())
+                val delta = keyboardHeight - imeHeigh
+                if (currentCanScroll(delta)) {
+                    lazyListState.scrollBy(delta.toFloat())
                 }
                 imeHeigh = keyboardHeight
             }
         }
     }
 }
-

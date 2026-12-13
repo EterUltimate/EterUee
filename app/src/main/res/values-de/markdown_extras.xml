@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="chat_message_usage_input">Eingabe</string>
+  <string name="chat_message_usage_cached">Zwischengespeichert</string>
+  <string name="chat_message_usage_output">Ausgabe</string>
+  <string name="chat_message_usage_total_input">Gesamteingabe</string>
+  <string name="chat_message_usage_total_cached">Zwischengespeichert gesamt</string>
+  <string name="chat_message_usage_total_output">Gesamtausgabe</string>
+  <string name="chat_message_usage_speed">Geschwindigkeit</string>
+  <string name="chat_message_usage_duration">Dauer</string>
+  <string name="chat_message_usage_title">Nutzung</string>
+  <string name="chat_message_usage_steps">%1$d Schritte</string>
+  <string name="chat_message_usage_context_short">%1$s Kontext</string>
+  <string name="chat_message_usage_cached_short">(%1$s im Cache)</string>
+  <string name="chat_message_usage_context">Kontext</string>
+  <string name="chat_message_usage_step_count">Schritte</string>
+  <string name="chain_of_thought_summary_tools">Verwendete Tools: %1$d</string>
+  <string name="chain_of_thought_summary_steps">Schritte: %1$d</string>
+  <string name="markdown_table_title">Tabelle</string>
+  <string name="download">Herunterladen</string>
+</resources>

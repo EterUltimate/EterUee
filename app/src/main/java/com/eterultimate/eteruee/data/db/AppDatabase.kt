@@ -35,7 +35,7 @@ import com.eterultimate.eteruee.utils.JsonInstant
         FavoriteEntity::class,
         FolderEntity::class,
     ],
-    version = 21,
+    version = 22,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
         AutoMigration(from = 2, to = 3),

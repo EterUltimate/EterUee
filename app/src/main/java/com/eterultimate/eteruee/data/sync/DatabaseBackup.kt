@@ -18,6 +18,20 @@ internal object DatabaseBackup {
         database.execSQL("VACUUM main INTO ?", arrayOf(destination.absolutePath))
     }
 
+    /** Emergency export when Room cannot open the installed schema. Never repair the live file. */
+    fun createFileSnapshot(databaseFile: File, destination: File) {
+        require(databaseFile.isFile && databaseFile.length() > 0) { "Database is missing or empty" }
+        check(!destination.exists()) { "Backup snapshot already exists" }
+        SQLiteDatabase.openDatabase(
+            databaseFile.absolutePath,
+            null,
+            SQLiteDatabase.OPEN_READONLY,
+            DatabaseErrorHandler { _ -> error("Database is corrupt") },
+        ).use { database ->
+            database.execSQL("VACUUM main INTO ?", arrayOf(destination.absolutePath))
+        }
+    }
+
     /** Only opens the staged copy. The caller must place its matching WAL beside it first. */
     fun normalize(context: Context, databaseFile: File) {
         require(databaseFile.isFile && databaseFile.length() > 0) { "Backup database is missing or empty" }

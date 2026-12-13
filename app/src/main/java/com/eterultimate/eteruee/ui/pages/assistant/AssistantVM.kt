@@ -44,23 +44,27 @@ class AssistantVM(
 
     fun removeAssistant(assistant: Assistant) {
         viewModelScope.launch {
-            cleanupAssistantFiles(assistant)
-
-            val settings = settings.value
+            val current = settingsStore.settingsFlow.value
+            val remaining = current.assistants.filterNot { it.id == assistant.id }
+            if (current.init || remaining.isEmpty() || remaining.size == current.assistants.size) return@launch
             settingsStore.update(
-                settings.copy(
-                    assistants = settings.assistants.filter { it.id != assistant.id }
+                current.copy(
+                    assistants = remaining,
+                    assistantId = if (current.assistantId == assistant.id) remaining.first().id else current.assistantId
                 )
             )
+            cleanupAssistantFiles(assistant, remaining)
             memoryRepository.deleteMemoriesOfAssistant(assistant.id.toString())
             conversationRepo.deleteConversationOfAssistant(assistant.id)
         }
     }
 
-    private fun cleanupAssistantFiles(assistant: Assistant) {
+    private fun cleanupAssistantFiles(assistant: Assistant, remaining: List<Assistant>) {
         val uris = buildList {
             (assistant.avatar as? Avatar.Image)?.let { add(it.url.toUri()) }
             assistant.background?.let { add(it.toUri()) }
+        }.filterNot { uri ->
+            remaining.any { (it.avatar as? Avatar.Image)?.url == uri.toString() || it.background == uri.toString() }
         }
 
         if (uris.isNotEmpty()) {

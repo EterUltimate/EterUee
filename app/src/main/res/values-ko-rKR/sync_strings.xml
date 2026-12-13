@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="chat_page_voice_retry">재시도</string>
+  <string name="chat_page_compress_checkpoint_title">이전 메시지가 요약으로 압축됨</string>
+  <string name="chat_page_compress_checkpoint_hint">이 줄 위의 메시지는 더 이상 모델로 전송되지 않으며, 이 요약이 해당 메시지를 대체합니다. 전체 기록을 다시 보내려면 요약을 삭제하세요.</string>
+  <string name="chat_page_compress_blocked_generating">컨텍스트를 압축하기 전에 생성을 중지하세요</string>
+  <string name="chat_page_compress_conversation_changed">압축 중에 대화가 변경되었습니다. 다시 시도해 주세요.</string>
+  <string name="setting_display_page_enable_quote_highlight_title">인용된 텍스트 강조</string>
+  <string name="setting_display_page_enable_quote_highlight_desc">따옴표 안의 텍스트에 테마 색상을 적용하여 캐릭터 대화를 돋보이게 합니다</string>
+  <string name="chat_page_compress_nothing_to_compress">마지막 요약 이후로 압축할 새 메시지가 없습니다</string>
+  <string name="chat_page_compress_handle_pending_tools">압축하기 전에 대기 중인 도구 호출을 처리하세요</string>
+  <string name="chat_page_compress_tool_call_response">모델이 요약을 작성하는 대신 도구를 호출하려고 했습니다. 다시 시도해 주세요.</string>
+  <string name="history_page_select">선택</string>
+  <string name="history_page_selected_count">%1$d개 선택됨</string>
+  <string name="history_page_exit_selection">선택 종료</string>
+  <string name="history_page_delete_selected_text">선택한 대화 %1$d개가 삭제됩니다. 이 작업은 되돌릴 수 없습니다.</string>
+  <string name="chat_page_conversation_map">대화 맵</string>
+  <string name="setting_display_page_auto_compress_title">컨텍스트 자동 압축</string>
+  <string name="setting_display_page_auto_compress_desc">답변이 완료된 후 컨텍스트 사용량이 설정된 비율을 초과하면 대화 기록을 자동으로 요약으로 압축합니다</string>
+  <string name="setting_display_page_auto_compress_threshold_title">발동 비율</string>
+  <string name="setting_display_page_auto_compress_threshold_desc">채팅 모델의 컨텍스트 윈도우 기준</string>
+  <string name="error_title_auto_compress">자동 압축 실패</string>
+  <string name="setting_display_page_split_assistant_bubble_title">문단별 말풍선 분할</string>
+  <string name="setting_display_page_split_assistant_bubble_desc">어시스턴트 답변의 각 문단을 별도의 말풍선으로 표시</string>
+  <string name="setting_display_page_chat_scroll_mode_title">전송 후</string>
+  <string name="setting_display_page_chat_scroll_mode_desc">메시지를 상단에 유지하거나 답변과 함께 스크롤합니다</string>
+  <string name="setting_display_page_chat_scroll_mode_pin">내 메시지 고정</string>
+  <string name="setting_display_page_chat_scroll_mode_follow">응답 따라가기</string>
+  <string name="setting_display_page_chain_of_thought_style_title">사고 및 도구 단계 스타일</string>
+  <string name="setting_display_page_chain_of_thought_style_text">텍스트</string>
+  <string name="setting_display_page_swipe_to_conversation_map_title">왼쪽으로 스와이프하여 대화 맵 보기</string>
+  <string name="setting_display_page_swipe_to_conversation_map_desc">채팅 페이지에서 왼쪽으로 스와이프하면 대화 맵이 열립니다. 수식이나 코드를 스크롤할 때 실수로 열리지 않게 하려면 끄세요</string>
+  <string name="home_page_tab_conversations">채팅</string>
+  <string name="home_page_tab_assistants">어시스턴트</string>
+  <string name="home_page_replying">답변 중…</string>
+  <string name="home_page_empty_hint">첫 채팅을 시작하려면 오른쪽 하단의 버튼을 탭하세요</string>
+  <string name="home_page_detail_placeholder">시작할 채팅을 선택하세요</string>
+  <string name="home_page_choose_assistant">어시스턴트를 선택하세요</string>
+  <string name="profile_page_tools">도구</string>
+  <string name="setting_page_im_mode">IM 모드</string>
+  <string name="setting_page_im_mode_desc">어시스턴트별로 구분하지 않고 홈 화면에 모든 채팅을 표시합니다</string>
+  <string name="home_roleplay">역할극</string>
+</resources>

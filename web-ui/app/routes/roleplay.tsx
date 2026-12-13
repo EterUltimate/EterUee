@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
+import { RoleplayRequestControls } from "~/components/roleplay-request";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
@@ -34,6 +35,10 @@ import { useCurrentModel } from "~/hooks/use-current-model";
 import { cn } from "~/lib/utils";
 import { roleplayApi } from "~/services/roleplay";
 import type {
+  CompletionMode,
+  ReasoningLevel,
+  GenerateRoleplayRequest,
+  RoleplayPreview,
   InsertionPosition,
   RoleplayCharacter,
   RoleplayChatMessage,
@@ -218,6 +223,18 @@ export default function RoleplayPage() {
   const [swipeText, setSwipeText] = React.useState("");
   const [generationText, setGenerationText] = React.useState("");
   const [isGenerating, setIsGenerating] = React.useState(false);
+  const [completionMode, setCompletionMode] = React.useState<CompletionMode>("CHAT");
+  const [reasoningLevel, setReasoningLevel] = React.useState<ReasoningLevel>("off");
+  const [activePreset, setActivePreset] = React.useState("");
+  const [activeWorlds, setActiveWorlds] = React.useState<string[]>([]);
+  const [lastRequest, setLastRequest] = React.useState<RoleplayPreview | null>(null);
+  const [loadedChatId, setLoadedChatId] = React.useState<string | null>(null);
+  const [messageOffset, setMessageOffset] = React.useState(0);
+  const [loadingEarlier, setLoadingEarlier] = React.useState(false);
+  const currentChat = React.useRef<string | null>(null);
+  const stream = React.useRef<AbortController | null>(null);
+  const loadVersion = React.useRef(0);
+  React.useEffect(() => () => { stream.current?.abort(); }, []);
   const [temperature, setTemperature] = React.useState(0.7);
   const [maxTokens, setMaxTokens] = React.useState(2048);
   const characterImportInputRef = React.useRef<HTMLInputElement>(null);
@@ -304,11 +321,39 @@ export default function RoleplayPage() {
   }, [selectedPreset]);
 
   const loadChatMessages = React.useCallback(async (chatId: string) => {
-    const [chat, data, branchData] = await Promise.all([
-      roleplayApi.chats.get(chatId),
-      roleplayApi.chats.messages(chatId),
+    const version = ++loadVersion.current;
+    const changed = currentChat.current !== chatId;
+    if (changed) {
+      currentChat.current = chatId;
+      stream.current?.abort();
+      stream.current = null;
+      setIsGenerating(false);
+      setGenerationText("");
+      setLastRequest(null);
+      setLoadedChatId(null);
+      setChatInput("");
+      setMessages([]);
+      setBranches([]);
+      setSelectedMessageId(null);
+      setSelectedMessageIndex(null);
+    }
+    const chat = await roleplayApi.chats.get(chatId);
+    const offset = Math.max(0, chat.messageCount - 200);
+    const [data, branchData] = await Promise.all([
+      roleplayApi.chats.messages(chatId, offset),
       roleplayApi.chats.branches(chatId),
     ]);
+    if (version !== loadVersion.current) return;
+    if (changed) {
+      setCompletionMode(chat.generation?.completionMode ?? "CHAT");
+      setReasoningLevel(chat.generation?.reasoningLevel ?? "off");
+      setActivePreset(chat.generation?.presetId ?? "");
+      setActiveWorlds(chat.generation?.worldIds ?? []);
+      setTemperature(chat.generation?.temperature ?? 0.7);
+      setMaxTokens(chat.generation?.maxTokens ?? 2048);
+    }
+    setLoadedChatId(chatId);
+    setMessageOffset(offset);
     const nextMessages = data.nodes
       .map((node) => node.messages[node.selectedIndex] ?? node.messages[0])
       .filter((message): message is RoleplayChatMessage => Boolean(message));
@@ -322,6 +367,27 @@ export default function RoleplayPage() {
     setSwipeText("");
     setGenerationText("");
   }, []);
+
+  async function loadEarlier() {
+    if (!selectedChatId || selectedChatId !== loadedChatId || messageOffset <= 0 || loadingEarlier) return;
+    const version = loadVersion.current;
+    const offset = Math.max(0, messageOffset - 200);
+    setLoadingEarlier(true);
+    try {
+      const data = await roleplayApi.chats.messages(selectedChatId, offset, messageOffset - offset);
+      if (version !== loadVersion.current) return;
+      const older = data.nodes.map((node) => node.messages[node.selectedIndex] ?? node.messages[0])
+        .filter((message): message is RoleplayChatMessage => Boolean(message));
+      setMessageNodes((nodes) => [...data.nodes, ...nodes]);
+      setMessages((existing) => [...older, ...existing]);
+      setSelectedMessageIndex((index) => index == null ? null : index + older.length);
+      setMessageOffset(offset);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Failed to load history");
+    } finally {
+      setLoadingEarlier(false);
+    }
+  }
 
   const saveCharacter = React.useCallback(async () => {
     if (!characterForm.name?.trim()) {
@@ -374,61 +440,70 @@ export default function RoleplayPage() {
     await refresh();
   }, [chatInput, loadChatMessages, refresh, selectedChatId]);
 
-  const generateReply = React.useCallback(async () => {
-    if (!selectedChatId) return;
-    const modelId = currentModel?.id ?? currentModel?.modelId;
-    if (!modelId) {
-      toast.error("No chat model configured");
-      return;
-    }
+  const request: GenerateRoleplayRequest = {
+    providerId: currentProvider?.id ?? "",
+    modelId: currentModel?.id ?? currentModel?.modelId ?? "",
+    completionMode,
+    reasoningLevel,
+    presetId: activePreset,
+    worldInfoIds: activeWorlds,
+    userMessage: chatInput.trim() || null,
+    temperature,
+    maxTokens,
+  };
+
+  async function generateReply() {
+    if (!selectedChatId || stream.current || selectedChatId !== loadedChatId) return;
+    const controller = new AbortController();
+    stream.current = controller;
     setIsGenerating(true);
     setGenerationText("");
-    await roleplayApi.chats.generate(
-      selectedChatId,
-      {
-        providerId: currentProvider?.id ?? "",
-        modelId,
-        systemPrompt: selectedCharacter?.systemPrompt ?? "",
-        temperature,
-        maxTokens,
-      },
-      {
-        onEvent: (event: RoleplayGenerationEvent) => {
-          if (event.type === "delta") {
-            setGenerationText((current) => current + (event.delta ?? ""));
-          } else if (event.type === "complete") {
-            setGenerationText("");
-            void loadChatMessages(selectedChatId);
-            void refresh();
+    setSelectedMessageId(null);
+    setSelectedMessageIndex(null);
+    let frame = 0;
+    let text = "";
+    try {
+      await roleplayApi.chats.generate(selectedChatId, { ...request, includePreview: true }, {
+        signal: controller.signal,
+        onEvent(event: RoleplayGenerationEvent) {
+          if (controller.signal.aborted) return;
+          if (event.type === "request" && event.preview) {
+            setLastRequest(event.preview);
+            if (request.userMessage) setChatInput("");
+          } else if (event.type === "delta") {
+            text += event.delta ?? "";
+            if (!frame) frame = requestAnimationFrame(() => {
+              frame = 0;
+              if (!controller.signal.aborted) setGenerationText(text);
+            });
           } else if (event.type === "error") {
             toast.error(event.error ?? "Generation failed");
           }
         },
         onError: (error) => toast.error(error.message),
-      },
-    );
-    setIsGenerating(false);
-  }, [
-    currentModel?.id,
-    currentModel?.modelId,
-    currentProvider?.id,
-    loadChatMessages,
-    maxTokens,
-    refresh,
-    selectedCharacter?.systemPrompt,
-    selectedChatId,
-    temperature,
-  ]);
+      });
+    } finally {
+      cancelAnimationFrame(frame);
+      if (stream.current === controller) {
+        stream.current = null;
+        setIsGenerating(false);
+        setGenerationText("");
+        await loadChatMessages(selectedChatId);
+        await refresh();
+      }
+    }
+  }
 
   const saveMessageEdit = React.useCallback(async () => {
-    if (!selectedChatId || !selectedMessageId) return;
+    if (!selectedChatId || !selectedMessageId || isGenerating || selectedChatId !== loadedChatId ||
+      !messages.some((message) => message.id === selectedMessageId)) return;
     await roleplayApi.chats.editMessage(selectedChatId, selectedMessageId, messageEditText);
     setSelectedMessageId(null);
     setSelectedMessageIndex(null);
     setMessageEditText("");
     setSwipeText("");
     await loadChatMessages(selectedChatId);
-  }, [loadChatMessages, messageEditText, selectedChatId, selectedMessageId]);
+  }, [isGenerating, loadedChatId, loadChatMessages, messageEditText, messages, selectedChatId, selectedMessageId]);
 
   const deleteMessage = React.useCallback(async () => {
     if (!selectedChatId || !selectedMessageId) return;
@@ -442,10 +517,10 @@ export default function RoleplayPage() {
 
   const createBranchFromSelection = React.useCallback(async () => {
     if (!selectedChatId || selectedMessageIndex == null) return;
-    await roleplayApi.chats.createBranch(selectedChatId, selectedMessageIndex);
+    await roleplayApi.chats.createBranch(selectedChatId, selectedMessageIndex + messageOffset);
     await loadChatMessages(selectedChatId);
     await refresh();
-  }, [loadChatMessages, refresh, selectedChatId, selectedMessageIndex]);
+  }, [loadChatMessages, messageOffset, refresh, selectedChatId, selectedMessageIndex]);
 
   const switchBranch = React.useCallback(
     async (branchId: string) => {
@@ -469,21 +544,21 @@ export default function RoleplayPage() {
 
   const addSwipe = React.useCallback(async () => {
     if (!selectedChatId || selectedMessageIndex == null || !swipeText.trim()) return;
-    await roleplayApi.chats.addSwipe(selectedChatId, selectedMessageIndex, swipeText.trim());
+    await roleplayApi.chats.addSwipe(selectedChatId, selectedMessageIndex + messageOffset, swipeText.trim());
     await loadChatMessages(selectedChatId);
-  }, [loadChatMessages, selectedChatId, selectedMessageIndex, swipeText]);
+  }, [loadChatMessages, messageOffset, selectedChatId, selectedMessageIndex, swipeText]);
 
   const rotateSwipe = React.useCallback(
     async (direction: "next" | "previous") => {
       if (!selectedChatId || selectedMessageIndex == null) return;
       if (direction === "next") {
-        await roleplayApi.chats.nextSwipe(selectedChatId, selectedMessageIndex);
+        await roleplayApi.chats.nextSwipe(selectedChatId, selectedMessageIndex + messageOffset);
       } else {
-        await roleplayApi.chats.previousSwipe(selectedChatId, selectedMessageIndex);
+        await roleplayApi.chats.previousSwipe(selectedChatId, selectedMessageIndex + messageOffset);
       }
       await loadChatMessages(selectedChatId);
     },
-    [loadChatMessages, selectedChatId, selectedMessageIndex],
+    [loadChatMessages, messageOffset, selectedChatId, selectedMessageIndex],
   );
 
   const saveGroup = React.useCallback(async () => {
@@ -645,14 +720,14 @@ export default function RoleplayPage() {
     try {
       await roleplayApi.chats.addBookmark(
         selectedChatId,
-        selectedMessageIndex,
-        `Message ${selectedMessageIndex + 1}`,
+        selectedMessageIndex + messageOffset,
+        `Message ${selectedMessageIndex + messageOffset + 1}`,
       );
       toast.success("Bookmark added");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Failed to add bookmark");
     }
-  }, [selectedChatId, selectedMessageIndex]);
+  }, [messageOffset, selectedChatId, selectedMessageIndex]);
 
   const importWorldInfo = React.useCallback(
     async (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -874,6 +949,9 @@ export default function RoleplayPage() {
                 }
                 messages={messages}
                 messageNodes={messageNodes}
+                messageOffset={messageOffset}
+                loadingEarlier={loadingEarlier}
+                onLoadEarlier={() => void loadEarlier()}
                 branches={branches}
                 activeBranchId={activeBranchId}
                 generationText={generationText}
@@ -887,7 +965,26 @@ export default function RoleplayPage() {
                 swipeText={swipeText}
                 onInputChange={setChatInput}
                 onSend={() => void sendChatMessage()}
-                onGenerate={() => void generateReply()}
+                requestControls={selectedChatId && loadedChatId === selectedChatId ? (
+                  <RoleplayRequestControls
+                    key={selectedChatId}
+                    chatId={selectedChatId}
+                    summary={summary}
+                    request={request}
+                    generating={isGenerating}
+                    onGenerate={() => void generateReply()}
+                    onStop={() => stream.current?.abort()}
+                    last={lastRequest}
+                    onChange={(patch) => {
+                      if (patch.completionMode) setCompletionMode(patch.completionMode);
+                      if (patch.reasoningLevel) setReasoningLevel(patch.reasoningLevel);
+                      if (patch.presetId != null) setActivePreset(patch.presetId);
+                      if (patch.worldInfoIds) setActiveWorlds(patch.worldInfoIds);
+                      if (patch.temperature != null) setTemperature(patch.temperature);
+                      if (patch.maxTokens != null) setMaxTokens(patch.maxTokens);
+                    }}
+                  />
+                ) : null}
                 onTemperatureChange={setTemperature}
                 onMaxTokensChange={setMaxTokens}
                 onSelectMessage={(message, index) => {
@@ -1047,8 +1144,13 @@ function ResourceList({
       setChats([]);
       return;
     }
-    roleplayApi.characters.chats(selectedCharacterId).then(setChats).catch(() => setChats([]));
-  }, [selectedCharacterId, summary?.characters.length]);
+    let active = true;
+    setChats([]);
+    roleplayApi.characters.chats(selectedCharacterId)
+      .then((items) => { if (active) setChats(items); })
+      .catch(() => { if (active) setChats([]); });
+    return () => { active = false; };
+  }, [selectedCharacterId, summary]);
 
   return (
     <aside className="min-h-0 overflow-auto border-r p-3">
@@ -1293,6 +1395,9 @@ function ChatPanel({
   modelLabel,
   messages,
   messageNodes,
+  messageOffset,
+  loadingEarlier,
+  onLoadEarlier,
   branches,
   activeBranchId,
   generationText,
@@ -1306,7 +1411,7 @@ function ChatPanel({
   swipeText,
   onInputChange,
   onSend,
-  onGenerate,
+  requestControls,
   onTemperatureChange,
   onMaxTokensChange,
   onSelectMessage,
@@ -1329,6 +1434,9 @@ function ChatPanel({
   modelLabel: string;
   messages: RoleplayChatMessage[];
   messageNodes: RoleplayMessageNode[];
+  messageOffset: number;
+  loadingEarlier: boolean;
+  onLoadEarlier: () => void;
   branches: RoleplayMessageNode[];
   activeBranchId: string | null;
   generationText: string;
@@ -1342,7 +1450,7 @@ function ChatPanel({
   swipeText: string;
   onInputChange: (value: string) => void;
   onSend: () => void;
-  onGenerate: () => void;
+  requestControls: React.ReactNode;
   onTemperatureChange: (value: number) => void;
   onMaxTokensChange: (value: number) => void;
   onSelectMessage: (message: RoleplayChatMessage, index: number) => void;
@@ -1363,6 +1471,13 @@ function ChatPanel({
 }) {
   const selectedNode = selectedMessageIndex == null ? null : messageNodes[selectedMessageIndex];
   const selectedSwipeCount = selectedNode?.messages.length ?? 0;
+  const scroller = React.useRef<HTMLDivElement>(null);
+  const follow = React.useRef(true);
+  const newest = messages.at(-1)?.id;
+  React.useEffect(() => { follow.current = true; }, [selectedChatId, activeBranchId]);
+  React.useEffect(() => {
+    if (follow.current && scroller.current) scroller.current.scrollTop = scroller.current.scrollHeight;
+  }, [newest, generationText]);
 
   return (
     <div className="mx-auto flex h-full max-w-5xl flex-col gap-3">
@@ -1372,7 +1487,7 @@ function ChatPanel({
           <p className="truncate text-sm text-muted-foreground">{selectedChatId ?? "Select or create a chat"}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Badge variant="outline">{messages.length} messages</Badge>
+          <Badge variant="outline">{messageOffset + messages.length} messages</Badge>
           <Badge variant="secondary">{modelLabel}</Badge>
           <Button variant="outline" size="sm" onClick={onImport}>
             <Upload className="size-4" />
@@ -1405,6 +1520,7 @@ function ChatPanel({
           </Button>
           <Input
             type="number"
+            aria-label="Temperature"
             value={temperature}
             step="0.1"
             min="0"
@@ -1414,19 +1530,17 @@ function ChatPanel({
           />
           <Input
             type="number"
+            aria-label="Maximum output tokens"
             value={maxTokens}
             min="1"
             onChange={(event) => onMaxTokensChange(Number(event.target.value))}
             className="h-8 w-24"
           />
-          <Button variant="outline" size="sm" onClick={onClear} disabled={!selectedChatId || messages.length === 0}>
+          <Button variant="outline" size="sm" onClick={onClear} disabled={!selectedChatId || isGenerating || messages.length === 0}>
             <Trash2 className="size-4" />
             Clear
           </Button>
-          <Button size="sm" onClick={onGenerate} disabled={!selectedChatId || isGenerating}>
-            <Bot className="size-4" />
-            Generate
-          </Button>
+          {requestControls}
         </div>
       </div>
       {branches.length > 0 ? (
@@ -1441,7 +1555,7 @@ function ChatPanel({
                 variant={branch.id === activeBranchId ? "default" : "outline"}
                 size="sm"
                 onClick={() => onSwitchBranch(branch.id)}
-                disabled={!selectedChatId || branch.id === activeBranchId}
+                disabled={!selectedChatId || isGenerating || branch.id === activeBranchId}
               >
                 {branch.branchLabel || branch.id.slice(0, 8)}
               </Button>
@@ -1450,7 +1564,7 @@ function ChatPanel({
                   variant="ghost"
                   size="sm"
                   onClick={() => onDeleteBranch(branch.id)}
-                  disabled={!selectedChatId || branches.length <= 1}
+                  disabled={!selectedChatId || isGenerating || branches.length <= 1}
                 >
                   <Trash2 className="size-4" />
                 </Button>
@@ -1459,7 +1573,17 @@ function ChatPanel({
           ))}
         </div>
       ) : null}
-      <div className="min-h-[420px] flex-1 overflow-auto rounded-md border bg-muted/30 p-3">
+      <div ref={scroller} className="min-h-56 flex-1 overflow-auto rounded-md border bg-muted/30 p-3"
+        onScroll={(event) => {
+          const element = event.currentTarget;
+          follow.current = element.scrollHeight - element.clientHeight - element.scrollTop < 48;
+        }}>
+        {messageOffset > 0 ? (
+          <Button variant="outline" size="sm" className="mb-3" onClick={onLoadEarlier}
+            disabled={loadingEarlier || isGenerating}>
+            {loadingEarlier ? "Loading…" : "Load earlier messages"}
+          </Button>
+        ) : null}
         {messages.length === 0 && !generationText ? (
           <div className="text-sm text-muted-foreground">No messages yet.</div>
         ) : (
@@ -1468,9 +1592,10 @@ function ChatPanel({
               <button
                 key={`${message.id}-${index}`}
                 type="button"
+                disabled={isGenerating}
                 onClick={() => onSelectMessage(message, index)}
                 className={cn(
-                  "w-full whitespace-pre-wrap rounded-md border bg-background px-3 py-2 text-left text-sm",
+                  "w-full whitespace-pre-wrap rounded-md border bg-background px-3 py-2 text-left text-sm [content-visibility:auto] [contain-intrinsic-size:auto_96px]",
                   selectedMessageIndex === index && selectedMessageId === message.id && "border-primary",
                 )}
               >
@@ -1496,10 +1621,11 @@ function ChatPanel({
         <Textarea
           value={input}
           onChange={(event) => onInputChange(event.target.value)}
+          disabled={isGenerating}
           placeholder="Send a user message"
           className="min-h-16"
         />
-        <Button className="h-auto self-stretch" onClick={onSend} disabled={!selectedChatId || !input.trim()}>
+        <Button className="h-auto self-stretch" onClick={onSend} disabled={!selectedChatId || isGenerating || !input.trim()}>
           <Send className="size-4" />
         </Button>
       </div>
@@ -1507,7 +1633,7 @@ function ChatPanel({
         <div className="space-y-2 rounded-md border p-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <Badge variant="outline">
-              Message {selectedMessageIndex == null ? "-" : selectedMessageIndex + 1}
+              Message {selectedMessageIndex == null ? "-" : selectedMessageIndex + messageOffset + 1}
             </Badge>
             <div className="flex flex-wrap gap-2">
               <Button variant="outline" size="sm" onClick={onCreateBranch} disabled={selectedMessageIndex == null}>

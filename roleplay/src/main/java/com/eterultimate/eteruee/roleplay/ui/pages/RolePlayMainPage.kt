@@ -26,6 +26,7 @@ import com.eterultimate.eteruee.roleplay.ui.viewmodel.CharacterListViewModel
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RolePlayMainPage(
+    onOpenChat: (com.eterultimate.eteruee.roleplay.data.model.ChatMetadata) -> Unit,
     onCharacterClick: (Character) -> Unit,
     onCreateCharacter: () -> Unit,
     onWorldInfoClick: (WorldInfo) -> Unit,
@@ -71,6 +72,7 @@ fun RolePlayMainPage(
         Box(modifier = Modifier.padding(paddingValues)) {
             when (selectedTab) {
                 0 -> CharacterListPage(
+                    onOpenChat = onOpenChat,
                     onCharacterClick = onCharacterClick,
                     onCreateCharacter = onCreateCharacter,
                     viewModel = viewModel

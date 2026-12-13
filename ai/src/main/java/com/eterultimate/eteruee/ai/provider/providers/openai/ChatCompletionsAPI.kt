@@ -1,6 +1,7 @@
 package com.eterultimate.eteruee.ai.provider.providers.openai
 
-import android.util.Log
+import com.eterultimate.eteruee.ai.util.logRequestBody
+import com.eterultimate.eteruee.ai.util.logResponseContent
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.awaitClose
@@ -95,7 +96,7 @@ class ChatCompletionsAPI(
             .configureSessionHeaders(providerSetting.baseUrl, params.sessionId)
             .build()
 
-        Log.i(TAG, "generateText: ${json.encodeToString(requestBody)}")
+        logRequestBody(TAG, "generateText") { json.encodeToString(requestBody) }
 
         val response = client.newCall(request).await()
         if (!response.isSuccessful) {
@@ -154,10 +155,8 @@ class ChatCompletionsAPI(
             .configureSessionHeaders(providerSetting.baseUrl, params.sessionId)
             .build()
 
-        Log.i(TAG, "streamText: ${json.encodeToString(requestBody)}")
+        logRequestBody(TAG, "streamText") { json.encodeToString(requestBody) }
 
-        // just for debugging response body
-        // println(client.newCall(request).await().body?.string())
 
         val listener = object : EventSourceListener() {
             override fun onEvent(
@@ -167,11 +166,11 @@ class ChatCompletionsAPI(
                 data: String
             ) {
                 if (data == "[DONE]") {
-                    println("[onEvent] (done) 结束流: $data")
+                    logResponseContent(TAG) { "[onEvent] (done) 结束流: $data" }
                     close()
                     return
                 }
-                Log.d(TAG, "onEvent: $data")
+                logResponseContent(TAG) { "onEvent: $data" }
                 data
                     .trim()
                     .split("\n")
@@ -220,20 +219,18 @@ class ChatCompletionsAPI(
             override fun onFailure(eventSource: EventSource, t: Throwable?, response: Response?) {
                 var exception = t
 
-                t?.printStackTrace()
-                println("[onFailure] 发生错误: ${t?.javaClass?.name} ${t?.message} / $response")
+                logResponseContent(TAG) { "[onFailure] 发生错误: ${t?.javaClass?.name} ${t?.message} / $response" }
 
                 val bodyRaw = response?.body?.stringSafe()
                 try {
                     if (!bodyRaw.isNullOrBlank()) {
                         val bodyElement = Json.parseToJsonElement(bodyRaw)
-                        println(bodyElement)
+                        logResponseContent(TAG) { bodyElement.toString() }
                         exception = bodyElement.parseErrorDetail()
-                        Log.i(TAG, "onFailure: $exception")
+                        logResponseContent(TAG) { "onFailure: $exception" }
                     }
                 } catch (e: Throwable) {
-                    Log.w(TAG, "onFailure: failed to parse from $bodyRaw")
-                    e.printStackTrace()
+                    logResponseContent(TAG) { "onFailure: failed to parse from $bodyRaw" }
                     exception = e
                 } finally {
                     close(exception)
@@ -248,11 +245,27 @@ class ChatCompletionsAPI(
         val eventSource = EventSources.createFactory(client).newEventSource(request, listener)
 
         awaitClose {
-            println("[awaitClose] 关闭eventSource ")
             eventSource.cancel()
         }
         // trySend 在缓冲满时会静默丢弃 delta，导致回复中间缺字 (#1295)，因此缓冲必须无界
     }.buffer(Channel.UNLIMITED).flowOn(Dispatchers.IO)
+
+    // GLM 5.3+ always reasons. A proxy may prefix the backend model with its organization.
+    private val glmVersion = Regex("""^glm-(\d+)\.(\d+)(?:[-_].*)?$""", RegexOption.IGNORE_CASE)
+
+    private fun lowHighMaxEffort(level: ReasoningLevel): String? = when (level) {
+        ReasoningLevel.OFF, ReasoningLevel.AUTO -> null
+        ReasoningLevel.LOW -> "low"
+        ReasoningLevel.MAX -> "max"
+        else -> "high"
+    }
+
+    private fun hasFixedGlmReasoning(modelId: String): Boolean {
+        val match = glmVersion.matchEntire(modelId.substringAfterLast('/')) ?: return false
+        val major = match.groupValues[1].toIntOrNull() ?: return false
+        val minor = match.groupValues[2].toIntOrNull() ?: return false
+        return major > 5 || major == 5 && minor >= 3
+    }
 
     private fun buildChatCompletionRequest(
         messages: List<UIMessage>,
@@ -261,9 +274,14 @@ class ChatCompletionsAPI(
         stream: Boolean = false,
     ): JsonObject {
         val host = providerSetting.baseUrl.toHttpUrl().host
+        val moonshot = host.matchesHostOrSubdomain("api.moonshot.cn") || host.matchesHostOrSubdomain("api.moonshot.ai")
+        // Mistral 的 Chat Completions 不接受 assistant 消息上的 reasoning_content 字段（422 extra_forbidden，
+        // rikkahub#2271），官方 API 场景下不回传思考内容
+        val allowReasoningField = !host.matchesHostOrSubdomain("mistral.ai")
         return buildJsonObject {
             put("model", params.model.modelId)
-            put("messages", buildMessages(messages))
+            val encoded = buildMessages(messages, allowReasoningField = allowReasoningField)
+            put("messages", if (moonshot) encoded.withMoonshotPrefill(messages) else encoded)
 
             if (isModelAllowTemperature(params.model)) {
                 if (params.temperature != null) put("temperature", params.temperature)
@@ -371,6 +389,11 @@ class ChatCompletionsAPI(
                         put("enable_thinking", level.isEnabled)
                     }
 
+                    (host.matchesHostOrSubdomain("open.bigmodel.cn") || host.matchesHostOrSubdomain("api.z.ai")) &&
+                        hasFixedGlmReasoning(params.model.modelId) -> {
+                        lowHighMaxEffort(level)?.let { put("reasoning_effort", it) }
+                    }
+
                     host.matchesHostOrSubdomain("open.bigmodel.cn") -> {
                         put("thinking", buildJsonObject {
                             put("type", if (!level.isEnabled) "disabled" else "enabled")
@@ -385,7 +408,13 @@ class ChatCompletionsAPI(
                         })
                     }
 
-                    host.matchesHostOrSubdomain("api.moonshot.cn") -> {
+                    moonshot && (ModelRegistry.KIMI_K3.match(params.model.modelId) ||
+                        ModelRegistry.KIMI_K3_ALIAS.match(params.model.modelId)) -> {
+                        // K3 always reasons, and uses the same low/high/max effort values as GLM 5.3+.
+                        lowHighMaxEffort(level)?.let { put("reasoning_effort", it) }
+                    }
+
+                    moonshot -> {
                         put("thinking", buildJsonObject {
                             put("type", if (!level.isEnabled) "disabled" else "enabled")
                             // K2.6 的 thinking.keep 默认为 null（忽略历史思考），思考开启时
@@ -433,6 +462,10 @@ class ChatCompletionsAPI(
                         }
                     }
 
+                    hasFixedGlmReasoning(params.model.modelId) -> {
+                        lowHighMaxEffort(level)?.let { put("reasoning_effort", it) }
+                    }
+
                     else -> {
                         if (level != ReasoningLevel.AUTO) {
                             put("reasoning_effort", level.effort)
@@ -464,6 +497,34 @@ class ChatCompletionsAPI(
         }.mergeCustomBody(params.customBody)
     }
 
+    /** Moonshot continues hidden reasoning only from reasoning_content, never from visible <think> text. */
+    private fun JsonArray.withMoonshotPrefill(messages: List<UIMessage>): JsonArray {
+        val last = lastOrNull() as? JsonObject ?: return this
+        if (last["role"] != JsonPrimitive("assistant")) return this
+        val source = messages.lastOrNull { it.isValidToUpload() } ?: return this
+        if (source.role != MessageRole.ASSISTANT || source.isSynthetic) return this
+
+        val prefill = last.toMutableMap()
+        prefill["partial"] = JsonPrimitive(true)
+        val text = (source.parts.singleOrNull() as? UIMessagePart.Text)?.text
+        if (source.hiddenPrefill && text != null && last["content"] == JsonPrimitive(text)) {
+            val prefix = "<think>"
+            val suffix = "</think>"
+            val trimmed = text.trimStart()
+            if (trimmed.startsWith(prefix)) {
+                val body = trimmed.substring(prefix.length)
+                val end = body.indexOf(suffix)
+                // Unclosed reasoning is continued verbatim, including any final spaces or newlines.
+                val reasoning = if (end < 0) body.trimStart() else body.substring(0, end).trim()
+                val content = if (end < 0) "" else body.substring(end + suffix.length).trimStart()
+                if (reasoning.isEmpty() && content.isEmpty()) return JsonArray(dropLast(1))
+                if (reasoning.isNotEmpty()) prefill["reasoning_content"] = JsonPrimitive(reasoning)
+                prefill["content"] = JsonPrimitive(content)
+            }
+        }
+        return JsonArray(dropLast(1) + JsonObject(prefill))
+    }
+
     private fun isModelAllowTemperature(model: Model): Boolean {
         val isMoonshotRestricted = ModelRegistry.KIMI_K2_5.match(model.modelId) ||
                 ModelRegistry.KIMI_K2_6.match(model.modelId) ||
@@ -474,7 +535,7 @@ class ChatCompletionsAPI(
                !isMoonshotRestricted
     }
 
-    private fun buildMessages(messages: List<UIMessage>) = buildJsonArray {
+    private fun buildMessages(messages: List<UIMessage>, allowReasoningField: Boolean = true) = buildJsonArray {
         val filteredMessages = messages.filter { it.isValidToUpload() }
 
         // Find the index of the last user message
@@ -482,7 +543,7 @@ class ChatCompletionsAPI(
 
         filteredMessages.forEachIndexed { index, message ->
             if (message.role == MessageRole.ASSISTANT) {
-                val includeReasoning = index > lastUserIndex
+                val includeReasoning = index > lastUserIndex && allowReasoningField
                 addAssistantMessages(message, includeReasoning = includeReasoning)
             } else {
                 addNonAssistantMessage(message)
@@ -594,7 +655,7 @@ class ChatCompletionsAPI(
                                             put("url", encodedImage.base64)
                                         })
                                     }.onFailure {
-                                        it.printStackTrace()
+                                        logResponseContent(TAG) { it.message.orEmpty() }
                                         put("type", "text")
                                         put("text", "")
                                     }
@@ -651,7 +712,7 @@ class ChatCompletionsAPI(
                                             put("url", encodedImage.base64)
                                         })
                                     }.onFailure {
-                                        it.printStackTrace()
+                                        logResponseContent(TAG) { it.message.orEmpty() }
                                         put("type", "text")
                                         put("text", "")
                                     }
@@ -690,7 +751,7 @@ class ChatCompletionsAPI(
                                         put("url", encodedImage.base64)
                                     })
                                 }.onFailure {
-                                    Log.w(TAG, "encode tool result image failed: ${part.url}", it)
+                                    logResponseContent(TAG) { "encode tool result image failed: $it" }
                                     put("type", "text")
                                     put("text", "Error: Failed to encode image to base64")
                                 }
@@ -705,7 +766,7 @@ class ChatCompletionsAPI(
                                         put("url", encodedVideo)
                                     })
                                 }.onFailure {
-                                    Log.w(TAG, "encode tool result video failed: ${part.url}", it)
+                                    logResponseContent(TAG) { "encode tool result video failed: $it" }
                                     put("type", "text")
                                     put("text", "Error: Failed to encode video to base64")
                                 }
@@ -720,7 +781,7 @@ class ChatCompletionsAPI(
                                         put("url", encodedAudio)
                                     })
                                 }.onFailure {
-                                    Log.w(TAG, "encode tool result audio failed: ${part.url}", it)
+                                    logResponseContent(TAG) { "encode tool result audio failed: $it" }
                                     put("type", "text")
                                     put("text", "Error: Failed to encode audio to base64")
                                 }
@@ -739,21 +800,14 @@ class ChatCompletionsAPI(
     )
 
     private fun parseMessage(jsonObject: JsonObject, wrapImagesAsDataUri: Boolean): UIMessage {
-        val role = MessageRole.valueOf(
-            jsonObject["role"]?.jsonPrimitive?.contentOrNull?.uppercase() ?: "ASSISTANT"
-        )
+        val role = MessageRole.fromValueOrNull(jsonObject["role"]?.jsonPrimitiveOrNull?.contentOrNull)
+            ?: MessageRole.ASSISTANT
 
-        // 也许支持其他模态的输出content?
-        val content = jsonObject["content"]?.jsonPrimitiveOrNull?.contentOrNull ?: ""
+        val parsedContent = parseChatCompletionsContent(jsonObject["content"])
+        val content = parsedContent.text
         val reasoning = jsonObject["reasoning_content"]?.jsonPrimitiveOrNull?.contentOrNull
             ?: jsonObject["reasoning"]?.jsonPrimitiveOrNull?.contentOrNull
-            ?: jsonObject["content"]?.takeIf { it is JsonArray }?.let { arr ->
-                // Mistral接口
-                // {"id":"","object":"chat.completion.chunk","created":1772351733,"model":"magistral-medium-2509","choices":[{"index":0,"delta":{"content":[{"type":"thinking","thinking":[{"type":"text","text":"好的"}]}]},"finish_reason":null}]}
-                arr.jsonArrayOrNull?.getOrNull(0)?.jsonObject?.get("thinking")?.jsonArrayOrNull?.getOrNull(0)?.jsonObjectOrNull?.get(
-                    "text"
-                )?.jsonPrimitiveOrNull?.contentOrNull
-        }
+            ?: parsedContent.reasoning
         val toolCalls = jsonObject["tool_calls"] as? JsonArray ?: JsonArray(emptyList())
         val images = jsonObject["images"] as? JsonArray ?: JsonArray(emptyList())
         val multiModContent = jsonObject["multi_mod_content"] as? JsonArray ?: JsonArray(emptyList())

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="chat_page_export_failed">Не удалось экспортировать: %1$s</string>
+  <string name="chat_page_export_include_reasoning">Экспортировать рассуждения</string>
+  <string name="media_creation_page_save_to_gallery">Сохранить в галерею</string>
+  <string name="media_creation_page_gallery_write_failed">Не удалось записать в галерею</string>
+  <string name="chat_request_out_of_memory">Недостаточно памяти для запроса. Удалите несколько больших изображений или начните новый разговор.</string>
+</resources>

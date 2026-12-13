@@ -85,7 +85,8 @@ class DefaultAISDK(
             maxTokens = request.maxTokens,
             tools = request.tools,
             customHeaders = request.customHeaders,
-            customBody = request.customBody
+            customBody = request.customBody,
+            reasoningLevel = request.reasoningLevel
         )
 
         // streamText 是 suspend 函数,需要在协程中调用

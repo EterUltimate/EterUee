@@ -66,6 +66,10 @@ import com.eterultimate.eteruee.data.datastore.isNotConfigured
 import com.eterultimate.eteruee.data.files.FilesManager
 import com.eterultimate.eteruee.ui.components.nav.BackButton
 import com.eterultimate.eteruee.ui.components.ui.CardGroup
+import com.eterultimate.eteruee.ui.components.ui.permission.LocalNetworkPermissionCard
+import com.eterultimate.eteruee.ui.components.ui.permission.NotificationPermissionCard
+import com.eterultimate.eteruee.ui.components.ui.permission.rememberLocalNetworkPermissionState
+import com.eterultimate.eteruee.ui.components.ui.permission.rememberNotificationPermissionState
 import com.eterultimate.eteruee.ui.components.ui.Select
 import com.eterultimate.eteruee.ui.components.ui.icons.DiscordIcon
 import com.eterultimate.eteruee.ui.components.ui.icons.TencentQQIcon
@@ -84,6 +88,8 @@ fun SettingPage(vm: SettingVM = koinViewModel()) {
     val navController = LocalNavController.current
     val settings by vm.settings.collectAsStateWithLifecycle()
     val filesManager: FilesManager = koinInject()
+    val localNetworkPermission = rememberLocalNetworkPermissionState()
+    val notificationPermission = rememberNotificationPermissionState()
 
     if (settings.launchCount > 100 && (settings.launchCount - settings.sponsorAlertDismissedAt) >= 50) {
         AlertDialog(
@@ -138,11 +144,27 @@ fun SettingPage(vm: SettingVM = koinViewModel()) {
                 }
             }
 
+            if (localNetworkPermission?.allRequiredPermissionsGranted == false) {
+                item("localNetworkPermission") {
+                    LocalNetworkPermissionCard(permissionState = localNetworkPermission)
+                }
+            }
+            if (notificationPermission?.allRequiredPermissionsGranted == false) {
+                item("notificationPermission") {
+                    NotificationPermissionCard(permissionState = notificationPermission)
+                }
+            }
+
             item("generalSettings") {
                 CardGroup(
                     modifier = Modifier.padding(horizontal = 8.dp),
                     title = { Text(stringResource(R.string.setting_page_general_settings)) },
                 ) {
+                    item(
+                        onClick = { navController.navigate(Screen.QuickStart) },
+                        leadingContent = { Icon(HugeIcons.LookTop, null) },
+                        headlineContent = { Text(stringResource(R.string.quick_start_page_title)) },
+                    )
                     item(
                         onClick = { navController.navigate(Screen.SettingDisplay) },
                         leadingContent = { Icon(HugeIcons.Settings03, null) },

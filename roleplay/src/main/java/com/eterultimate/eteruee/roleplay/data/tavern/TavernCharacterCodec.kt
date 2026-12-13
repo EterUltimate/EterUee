@@ -24,7 +24,6 @@ object TavernCharacterCodec {
         val data = root["data"]?.jsonObjectOrNull()
         val extensions = (data?.get("extensions") ?: root["extensions"])
             ?.jsonObjectOrNull()
-            ?.filterValues { it !is JsonNull }
             ?: emptyMap()
 
         val spec = root.string("spec").ifBlank { "chara_card_v1" }
@@ -53,10 +52,9 @@ object TavernCharacterCodec {
             creatorNotes = data.string("creator_notes", root.string("creator_notes")),
             tags = data.stringList("tags", root.stringList("tags")),
             talkativeness = extensions.mapFloat("talkativeness", root.float("talkativeness", 0.5f)),
-            alternateGreetings = data.stringList(
-                "alternate_greetings",
-                root.stringList("alternate_greetings")
-            ),
+            alternateGreetings = greetings(data?.get("alternate_greetings") ?: root["alternate_greetings"]),
+            groupOnlyGreetings = greetings(data?.get("group_only_greetings") ?: root["group_only_greetings"]),
+            tavernLayout = cardLayout(root),
             characterVersion = data.string("character_version", root.string("character_version")),
             createdAt = root.parseCreateDate(),
             updatedAt = Instant.now(),
@@ -67,6 +65,28 @@ object TavernCharacterCodec {
             extensions = extensions
         )
     }
+
+    private fun greetings(value: JsonElement?): List<String> = when (value) {
+        is JsonArray -> value.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+        is JsonPrimitive -> listOfNotNull(value.contentOrNull?.takeIf { value.isString && it.isNotEmpty() })
+        else -> emptyList()
+    }
+
+    private val knownDataKeys = setOf(
+        "name", "description", "personality", "scenario", "first_mes", "mes_example", "creator_notes",
+        "system_prompt", "post_history_instructions", "alternate_greetings", "group_only_greetings",
+        "tags", "creator", "character_version", "extensions", "character_book"
+    )
+
+    private fun cardLayout(root: JsonObject): JsonObject = JsonObject(root.mapValues { (key, value) ->
+        when {
+            key == "data" && value is JsonObject -> JsonObject(value.mapValues { (field, v) ->
+                if (field in knownDataKeys) JsonNull else v
+            })
+            key in knownDataKeys -> JsonNull
+            else -> value
+        }
+    })
 
     fun encode(character: Character, format: TavernCharacterCardFormat): String {
         val root = when (format) {
@@ -127,14 +147,26 @@ object TavernCharacterCodec {
             "extensions" to JsonObject(extensions)
         )
 
+        if (character.groupOnlyGreetings.isNotEmpty() ||
+            (character.tavernLayout?.get("data") as? JsonObject)?.containsKey("group_only_greetings") == true
+        ) {
+            data["group_only_greetings"] = JsonArray(character.groupOnlyGreetings.map(::JsonPrimitive))
+        }
+
         // 内嵌世界书原样保留（含非 object 的 extensions），不做规整（对齐 TauriTavern bb2bd12cd）
         character.characterBook?.let { data["character_book"] = it }
 
+        val template = character.tavernLayout.orEmpty()
+        val originalData = (template["data"] as? JsonObject).orEmpty()
+        val mergedData = originalData.filterKeys { it !in knownDataKeys || it in data } + data
+        // Root aliases must reflect edits to canonical data, including explicit empty lists.
+        val orderedRoot = template.filterKeys { it !in knownDataKeys || it in data }.toMutableMap()
+        orderedRoot.putAll(data.filterKeys { it in template })
         return JsonObject(
-            linkedMapOf(
+            orderedRoot + linkedMapOf(
                 "spec" to JsonPrimitive(spec),
                 "spec_version" to JsonPrimitive(specVersion),
-                "data" to JsonObject(data),
+                "data" to JsonObject(mergedData),
                 "name" to JsonPrimitive(character.name),
                 "description" to JsonPrimitive(character.description),
                 "personality" to JsonPrimitive(character.personality),

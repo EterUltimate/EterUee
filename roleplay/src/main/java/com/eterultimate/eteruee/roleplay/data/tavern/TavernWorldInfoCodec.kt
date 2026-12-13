@@ -126,6 +126,7 @@ object TavernWorldInfoCodec {
             content = entry.string("content"),
             constant = entry.boolean("constant"),
             selective = entry.boolean("selective"),
+            selectiveLogic = extensions.int("selectiveLogic", 0) ?: 0,
             order = entry.int("insertion_order", 100),
             position = tavernPosition.toInsertionPosition(),
             tavernPosition = tavernPosition,
@@ -176,6 +177,7 @@ object TavernWorldInfoCodec {
             content = entry.string("content"),
             constant = entry.boolean("constant"),
             selective = entry.boolean("selective"),
+            selectiveLogic = entry.int("selectiveLogic", 0),
             order = entry.int("order", 100),
             position = tavernPosition.toInsertionPosition(),
             tavernPosition = tavernPosition,
@@ -234,7 +236,7 @@ object TavernWorldInfoCodec {
                 "probability" to JsonPrimitive((entry.probability * 100).toInt()),
                 "useProbability" to JsonPrimitive(entry.useProbability),
                 "depth" to JsonPrimitive(entry.depth),
-                "selectiveLogic" to JsonPrimitive(0),
+                "selectiveLogic" to JsonPrimitive(entry.selectiveLogic),
                 "outletName" to JsonPrimitive(entry.outletName),
                 "group" to JsonPrimitive(entry.group),
                 "groupOverride" to JsonPrimitive(entry.groupOverride),
@@ -269,6 +271,7 @@ object TavernWorldInfoCodec {
             put("useProbability", JsonPrimitive(entry.useProbability))
             put("depth", JsonPrimitive(entry.depth))
             put("role", JsonPrimitive(entry.role))
+            put("selectiveLogic", JsonPrimitive(entry.selectiveLogic))
             put("display_index", JsonPrimitive(entry.displayIndex))
             put("triggers", JsonArray(entry.triggers.map(::JsonPrimitive)))
         }

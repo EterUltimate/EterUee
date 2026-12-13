@@ -1,6 +1,14 @@
 ﻿package com.eterultimate.eteruee.data.ai.tools
 
 import android.content.Context
+import android.provider.Settings
+import kotlinx.coroutines.Job
+import com.eterultimate.eteruee.data.model.Assistant
+import com.eterultimate.eteruee.data.datastore.getAssistantById
+import com.eterultimate.eteruee.phoneuse.PhoneUseManager
+import com.eterultimate.eteruee.phoneuse.PhoneUseTask
+import com.eterultimate.eteruee.phoneuse.buildPhoneUseTool
+import com.eterultimate.eteruee.phoneuse.isPhoneUseCheckedInSystem
 import com.whl.quickjs.android.QuickJSLoader
 import com.whl.quickjs.wrapper.QuickJSContext
 import com.whl.quickjs.wrapper.QuickJSObject
@@ -90,6 +98,10 @@ sealed class LocalToolOption {
     @Serializable
     @SerialName("device_agent")
     data object DeviceAgent : LocalToolOption()
+
+    @Serializable
+    @SerialName("phone_use")
+    data object PhoneUse : LocalToolOption()
 
     @Serializable
     @SerialName("video_generation")
@@ -575,7 +587,12 @@ class LocalTools(
         )
     }
 
-    fun getTools(options: List<LocalToolOption>): List<Tool> {
+    fun getTools(
+        options: List<LocalToolOption>,
+        phoneUseOwner: Assistant? = null,
+        generation: Job? = null,
+        conversationId: String? = null,
+    ): List<Tool> {
         val tools = mutableListOf<Tool>()
         if (options.contains(LocalToolOption.JavascriptEngine)) {
             tools.add(javascriptTool)
@@ -602,7 +619,11 @@ class LocalTools(
             tools.add(sshTool)
         }
         if (options.contains(LocalToolOption.Shell)) {
-            tools.add(shellTool)
+            if (conversationId == null) tools.add(shellTool)
+            else {
+                tools.add(ShellTools.createShellExecuteTool(context, linuxEnvironmentManager, conversationId))
+                tools.addAll(ShellTools.backgroundTools(conversationId))
+            }
         }
         if (options.contains(LocalToolOption.LinuxEnvironment)) {
             tools.add(linuxEnvironmentTool)
@@ -613,6 +634,30 @@ class LocalTools(
         if (options.contains(LocalToolOption.DeviceAgent)) {
             tools.add(deviceInfoTool)
             tools.add(adbShellTool)
+        }
+        // 仅由聊天生成任务传入所属助手和 Job。导入的工具配置不能授予插件或 Web 路由手机操作权限。
+        if (LocalToolOption.PhoneUse in options && PhoneUseManager.isSupported &&
+            phoneUseOwner != null && generation != null
+        ) {
+            val task = PhoneUseTask(context, generation, phoneUseOwner.name)
+            tools += buildPhoneUseTool(
+                ownPackageName = context.packageName,
+                manager = PhoneUseManager.shared,
+                authorize = task::authorize,
+                isFloatingWindowOn = {
+                    val owner = settingsStore.settingsFlow.value.getAssistantById(phoneUseOwner.id)
+                    generation.isActive && owner?.localTools?.contains(LocalToolOption.PhoneUse) == true &&
+                        Settings.canDrawOverlays(context)
+                },
+                isCheckedInSystem = { isPhoneUseCheckedInSystem(context) },
+                saveScreenshot = { bytes ->
+                    filesManager.createChatFilesByByteArrays(
+                        byteArrays = listOf(bytes),
+                        displayName = "screenshot.jpg",
+                        mimeType = "image/jpeg",
+                    ).first().toString()
+                },
+            )
         }
         if (options.contains(LocalToolOption.VideoGeneration)) {
             tools.add(videoGenerationTool)

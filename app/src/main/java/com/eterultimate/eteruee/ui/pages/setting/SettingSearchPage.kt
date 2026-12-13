@@ -314,7 +314,7 @@ private fun SearchProviderCard(
                             onEdit()
                         },
                         leadingIcon = {
-                            Icon(HugeIcons.PencilEdit01, contentDescription = null)
+                            Icon(HugeIcons.PencilEdit01, contentDescription = stringResource(R.string.edit))
                         }
                     )
                     DropdownMenuItem(
@@ -324,7 +324,7 @@ private fun SearchProviderCard(
                             onDelete()
                         },
                         leadingIcon = {
-                            Icon(HugeIcons.Delete01, contentDescription = null)
+                            Icon(HugeIcons.Delete01, contentDescription = stringResource(R.string.delete))
                         },
                         enabled = canDelete
                     )

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="chat_page_export_failed">エクスポートに失敗しました: %1$s</string>
+  <string name="chat_page_export_include_reasoning">推論をエクスポート</string>
+  <string name="media_creation_page_save_to_gallery">ギャラリーに保存</string>
+  <string name="media_creation_page_gallery_write_failed">ギャラリーに書き込めません</string>
+  <string name="chat_request_out_of_memory">メモリ不足でリクエストを作成できません。大きな画像をいくつか削除するか、新しい会話を開始してください。</string>
+</resources>

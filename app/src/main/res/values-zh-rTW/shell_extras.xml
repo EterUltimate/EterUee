@@ -1,0 +1,26 @@
+<resources>
+    <string name="sync_shell_tasks">任務 (%1$d)</string>
+    <string name="sync_shell_workspace">工作區</string>
+    <string name="sync_shell_running_notification">正在背景執行 %1$d 條命令</string>
+    <string name="sync_shell_empty">暫無背景任務</string>
+    <string name="sync_shell_running">執行中</string>
+    <string name="sync_shell_completed">已完成</string>
+    <string name="sync_shell_killed">已停止</string>
+    <string name="sync_shell_failed">失敗</string>
+    <string name="sync_shell_log">查看日誌</string>
+    <string name="sync_shell_hide">收起日誌</string>
+    <string name="sync_shell_stop">停止</string>
+    <string name="sync_shell_mounts">共用儲存空間掛載</string>
+    <string name="sync_shell_mount_help">新啟動的 Linux 命令可在應用已有的權限範圍內存取這些目錄。移除目錄不會影響正在執行的命令。</string>
+    <string name="sync_shell_mount_error">請輸入 /storage 或 /sdcard 下可存取的目錄絕對路徑。</string>
+    <string name="sync_shell_remove">移除</string>
+    <string name="sync_shell_add">掛載目錄</string>
+    <string name="sync_shell_ssh_jump">使用 SSH 跳板機</string>
+    <string name="sync_shell_ssh_jump_key">跳板機使用私鑰驗證</string>
+    <string name="sync_shell_ssh_jump_fingerprint">跳板機 SHA256 指紋</string>
+    <string name="sync_shell_ssh_target_fingerprint">目標主機 SHA256 指紋</string>
+    <string name="sync_shell_ssh_pin_help">連線前請填寫已核實的跳板機和目標主機 SHA256 指紋。</string>
+    <string name="sync_shell_ssh_changed">主機金鑰已變更</string>
+    <string name="sync_shell_ssh_verify">請核實 SSH 主機金鑰</string>
+    <string name="sync_shell_ssh_trust">使用已核實的金鑰</string>
+</resources>

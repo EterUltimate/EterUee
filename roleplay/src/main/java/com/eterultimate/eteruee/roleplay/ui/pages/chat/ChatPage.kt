@@ -1,6 +1,8 @@
 package com.eterultimate.eteruee.roleplay.ui.pages.chat
 
 import androidx.compose.foundation.background
+import androidx.compose.ui.platform.LocalContext
+import com.eterultimate.eteruee.ai.provider.Model
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -37,6 +39,8 @@ fun ChatPage(
     onRegenerate: (Int) -> Unit = {},
     onShowBookmarks: () -> Unit = {},  // 新增：显示书签页面回调
     scrollToMessageIndex: Int? = null,  // 新增：滚动到指定消息索引
+    defaultModel: Model? = null,
+    availableModels: List<Model> = emptyList(),
     viewModel: ChatViewModel = koinViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
@@ -50,14 +54,6 @@ fun ChatPage(
 
     // 分支选择器状态
     var showBranchMenu by remember { mutableStateOf(false) }
-
-    // 消息编辑对话框状态
-    var showEditDialog by remember { mutableStateOf(false) }
-
-    // 消息操作菜单状态
-    var showActionMenu by remember { mutableStateOf(false) }
-    var actionMenuMessageIndex by remember { mutableStateOf(-1) }
-    var actionMenuMessage by remember { mutableStateOf<ChatMessage?>(null) }
 
     // 添加书签对话框状态
     var showAddBookmarkDialog by remember { mutableStateOf(false) }
@@ -73,10 +69,18 @@ fun ChatPage(
         viewModel.initialize(chatId)
     }
 
-    // 自动滚动到底部
-    LaunchedEffect(uiState.messages.size) {
-        if (uiState.messages.isNotEmpty()) {
-            listState.animateScrollToItem(0)
+    LaunchedEffect(defaultModel, availableModels) { viewModel.setModels(defaultModel, availableModels.filter { it.type == com.eterultimate.eteruee.ai.provider.ModelType.CHAT }) }
+    val context = LocalContext.current
+    LaunchedEffect(uiState.completed) {
+        if (uiState.completed > 0) {
+            android.widget.Toast.makeText(context, "回复已生成", android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    // Follow the newest item, without forcing a reader back when they load older turns.
+    LaunchedEffect(uiState.messages.firstOrNull()?.id) {
+        if (uiState.messages.isNotEmpty() && listState.firstVisibleItemIndex <= 1 && scrollToMessageIndex == null) {
+            listState.scrollToItem(0)
         }
     }
 
@@ -149,7 +153,7 @@ fun ChatPage(
                                     onClick = {
                                         // 从最后一条消息创建新分支
                                         if (uiState.messages.isNotEmpty()) {
-                                            viewModel.createBranch(uiState.messages.size - 1)
+                                            viewModel.createBranch(0)
                                         }
                                         showBranchMenu = false
                                     }
@@ -228,31 +232,6 @@ fun ChatPage(
                     )
                 }
 
-                // Token 统计显示
-                if (uiState.totalTokens > 0 || uiState.currentMessageTokens > 0) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "总 Tokens: ${uiState.totalTokens}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-
-                        if (uiState.currentMessageTokens > 0) {
-                            Text(
-                                text = "当前: ${uiState.currentMessageTokens}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                    }
-                }
-
                 // 输入框
                 Card(
                     modifier = Modifier.fillMaxWidth(),
@@ -263,29 +242,16 @@ fun ChatPage(
                             .fillMaxWidth()
                             .padding(8.dp)
                     ) {
-                        // Token 统计显示
-                        if (uiState.totalTokens > 0 || uiState.currentMessageTokens > 0) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(bottom = 4.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "总 Token: ${uiState.totalTokens}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-
-                                if (uiState.currentMessageTokens > 0) {
-                                    Text(
-                                        text = "当前: ${uiState.currentMessageTokens}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                }
-                            }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                "约 ${uiState.totalTokens + uiState.currentMessageTokens} tokens",
+                                modifier = Modifier.weight(1f),
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                            TextButton(
+                                onClick = { viewModel.preview(inputText) },
+                                enabled = !uiState.isGenerating && !uiState.isLoading
+                            ) { Text("预览请求") }
                         }
 
                         // 输入框行
@@ -301,14 +267,14 @@ fun ChatPage(
                                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                                 keyboardActions = KeyboardActions(
                                     onSend = {
-                                        if (inputText.isNotBlank()) {
+                                        if (inputText.isNotBlank() && !uiState.isLoading && !uiState.isGenerating) {
                                             viewModel.sendMessage(inputText)
                                             inputText = ""
                                         }
                                     }
                                 ),
                                 maxLines = 4,
-                                enabled = !uiState.isGenerating
+                                enabled = !uiState.isGenerating && !uiState.isLoading
                             )
 
                             Spacer(modifier = Modifier.width(8.dp))
@@ -324,7 +290,7 @@ fun ChatPage(
                                         inputText = ""
                                     }
                                 },
-                                enabled = inputText.isNotBlank() || uiState.isGenerating
+                                enabled = !uiState.isLoading && (inputText.isNotBlank() || uiState.isGenerating)
                             ) {
                                 if (uiState.isGenerating) {
                                     Icon(Icons.Default.Stop, contentDescription = "停止")
@@ -379,7 +345,7 @@ fun ChatPage(
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                itemsIndexed(uiState.messages) { index, message ->
+                itemsIndexed(uiState.messages, key = { _, item -> item.id.toString() }) { index, message ->
                     MessageBubble(
                         message = message,
                         messageIndex = index,
@@ -391,7 +357,6 @@ fun ChatPage(
                         },
                         onEdit = { msgId, content ->
                             viewModel.startEditMessage(msgId, content)
-                            showEditDialog = true
                         },
                         onCreateBranch = { fromIndex ->
                             viewModel.createBranch(fromIndex)
@@ -402,11 +367,23 @@ fun ChatPage(
                             bookmarkNote = ""
                             showAddBookmarkDialog = true
                         },
-                        highlighted = (index == highlightedMessageIndex)  // 传递高亮状态
+                        onSwipe = { next -> viewModel.swipe(index, next) },
+                        highlighted = (index == highlightedMessageIndex)
                     )
+                }
+                if ((uiState.chat?.messageCount ?: 0) > uiState.messages.size) {
+                    item {
+                        TextButton(onClick = viewModel::loadEarlier, enabled = !uiState.isLoading && !uiState.isGenerating) {
+                            Text("加载更早的消息")
+                        }
+                    }
                 }
             }
         }
+    }
+
+    if (uiState.previewing || uiState.previewError != null || uiState.preview != null) {
+        RequestInspector(uiState.preview, uiState.lastRequest, uiState.previewError, viewModel::closePreview)
     }
 
     // 设置对话框
@@ -414,43 +391,37 @@ fun ChatPage(
         ChatSettingsDialog(
             onDismiss = { showSettingsDialog = false },
             onSave = { settings ->
-                // TODO: 保存设置到 ViewModel 或 DataStore
+                viewModel.saveSettings(settings)
                 showSettingsDialog = false
-            }
+            },
+            initialSettings = uiState.chat?.generation ?: ChatSettings(),
+            availableModels = availableModels.filter { it.type == com.eterultimate.eteruee.ai.provider.ModelType.CHAT },
+            checkConnection = viewModel::checkConnection,
+            worlds = uiState.worlds,
+            presets = uiState.presets
         )
     }
 
     // 消息编辑对话框
-    if (showEditDialog && uiState.editingMessageId != null) {
+    if (uiState.editingMessageId != null) {
         AlertDialog(
             onDismissRequest = {
                 viewModel.cancelEdit()
-                showEditDialog = false
             },
             title = { Text("编辑消息") },
             text = {
-                var editContent by remember(uiState.editContent) {
-                    mutableStateOf(uiState.editContent)
-                }
-
                 OutlinedTextField(
-                    value = editContent,
-                    onValueChange = { editContent = it },
+                    value = uiState.editContent,
+                    onValueChange = viewModel::updateEditContent,
                     modifier = Modifier.fillMaxWidth(),
                     minLines = 3,
                     maxLines = 10,
                     placeholder = { Text("输入消息内容...") }
                 )
-
-                LaunchedEffect(editContent) {
-                    // 实时更新编辑内容
-                    // 注意：这里不直接调用 ViewModel，只在保存时更新
-                }
             },
             confirmButton = {
                 Button(onClick = {
                     viewModel.saveEditedMessage()
-                    showEditDialog = false
                 }) {
                     Text("保存")
                 }
@@ -458,7 +429,6 @@ fun ChatPage(
             dismissButton = {
                 TextButton(onClick = {
                     viewModel.cancelEdit()
-                    showEditDialog = false
                 }) {
                     Text("取消")
                 }
@@ -536,6 +506,7 @@ fun MessageBubble(
     onEdit: (kotlin.uuid.Uuid, String) -> Unit = { _, _ -> },
     onCreateBranch: (Int) -> Unit = {},
     onAddBookmark: (Int) -> Unit = {},
+    onSwipe: (Boolean) -> Unit = {},
     highlighted: Boolean = false  // 新增：高亮状态
 ) {
     val isUser = message.role == MessageRole.USER
@@ -561,9 +532,9 @@ fun MessageBubble(
             } else null,
             modifier = Modifier
                 .widthIn(max = 300.dp)
-                .pointerInput(Unit) {
+                .pointerInput(message.id, isStreaming) {
                     // 长按显示菜单
-                    detectTapGestures(
+                    if (!isStreaming) detectTapGestures(
                         onLongPress = { showMenu = true }
                     )
                 }
@@ -595,6 +566,13 @@ fun MessageBubble(
                             modifier = Modifier.size(12.dp),
                             strokeWidth = 2.dp
                         )
+                    }
+                }
+
+                if (message.swipeAlternatives.isNotEmpty() && !isStreaming) {
+                    Row {
+                        TextButton(onClick = { onSwipe(false) }) { Text("上一条") }
+                        TextButton(onClick = { onSwipe(true) }) { Text("下一条") }
                     }
                 }
 

@@ -1,15 +1,17 @@
 package com.eterultimate.eteruee.ai.util
 
-import android.media.ExifInterface
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
+import android.media.ExifInterface
 import android.util.Base64
 import android.util.Base64OutputStream
 import androidx.core.net.toUri
 import com.eterultimate.eteruee.ai.ui.UIMessagePart
 import java.io.ByteArrayOutputStream
 import java.io.File
+import kotlin.math.max
+import kotlin.math.sqrt
 
 private val supportedTypes = setOf(
     "image/jpeg",
@@ -114,10 +116,16 @@ fun UIMessagePart.Audio.encodeBase64(withPrefix: Boolean = true): Result<String>
     }
 }
 
+// 主流提供商收到图片后也会缩到 1~2K，再大只会放大请求体：多张原图一起发时 JSON 可达上百 MB 而 OOM (#2365)。
+// 主要按总像素限制，长截图保持原宽度，文字仍然清晰。
+// 长边仍需低于 OpenAI 等接口的单边 8192px 上限，否则历史里一张超限的图会让整个会话每轮都 400 (#2391)
+internal const val MAX_IMAGE_PIXELS = 4_000_000L
+internal const val MAX_IMAGE_DIMENSION = 8_000
+
 private fun File.compressAndEncode(
     mimeType: String,
-    maxDimension: Int = 10_000,
-    maxPixels: Long = 16_000_000L,
+    maxDimension: Int = MAX_IMAGE_DIMENSION,
+    maxPixels: Long = MAX_IMAGE_PIXELS,
     quality: Int = 85
 ): Pair<String, String> {
     // GIF 保持原样（可能是动图）
@@ -125,31 +133,60 @@ private fun File.compressAndEncode(
         return Pair(encodeToBase64Streaming(), mimeType)
     }
 
+    // 历史图片每轮请求都会重新编码，命中缓存时跳过解码和 JPEG 重编码
+    val cacheKey = ImageEncodeCache.cacheKey(absolutePath, lastModified(), length(), quality) + "|$maxDimension|$maxPixels"
+    // 缓存文件可能在命中后、读取前被系统清理，读取失败按未命中处理，继续从原图编码
+    ImageEncodeCache.get(cacheKey)
+        ?.let { cached -> runCatching { cached.encodeToBase64Streaming() }.getOrNull() }
+        ?.let { encoded -> return Pair(encoded, "image/jpeg") }
+
+    val jpegBytes = compressToJpeg(maxDimension = maxDimension, maxPixels = maxPixels, quality = quality)
+    ImageEncodeCache.put(cacheKey, jpegBytes)
+    return Pair(Base64.encodeToString(jpegBytes, Base64.NO_WRAP), "image/jpeg")
+}
+
+private fun File.compressToJpeg(maxDimension: Int, maxPixels: Long, quality: Int): ByteArray {
     // 读取图片尺寸
     val options = BitmapFactory.Options().apply {
         inJustDecodeBounds = true
     }
     BitmapFactory.decodeFile(absolutePath, options)
 
-    options.inSampleSize = calculateImageInSampleSize(
+    val target = calculateImageTargetSize(
         width = options.outWidth,
         height = options.outHeight,
         maxDimension = maxDimension,
         maxPixels = maxPixels
     )
+    // 先用 2 的幂次采样省解码内存，但不采到目标以下，剩下的缩放交给 createScaledBitmap
+    options.inSampleSize = calculateImageInSampleSize(
+        width = options.outWidth,
+        height = options.outHeight,
+        targetWidth = target.width,
+        targetHeight = target.height
+    )
     options.inJustDecodeBounds = false
 
-    val bitmap = BitmapFactory.decodeFile(absolutePath, options)
+    val decoded = BitmapFactory.decodeFile(absolutePath, options)
         ?: throw IllegalArgumentException("Failed to decode image: $absolutePath")
+    // 采样后尺寸可能和 outWidth/outHeight 的整除结果差一两像素，以实际解码结果为准
+    val bitmap = if (decoded.width > target.width || decoded.height > target.height) {
+        Bitmap.createScaledBitmap(decoded, target.width, target.height, true).also {
+            if (it !== decoded) decoded.recycle()
+        }
+    } else {
+        decoded
+    }
     val normalizedBitmap = normalizeByExif(bitmap)
 
     return try {
-        val byteArrayOutputStream = ByteArrayOutputStream()
+        val outputStream = ByteArrayOutputStream()
         // 强制使用 JPEG 格式，因为很多提供商不支持 webp
-        Base64OutputStream(byteArrayOutputStream, Base64.NO_WRAP).use { base64Stream ->
-            normalizedBitmap.compress(Bitmap.CompressFormat.JPEG, quality, base64Stream)
+        check(normalizedBitmap.compress(Bitmap.CompressFormat.JPEG, quality, outputStream)) {
+            "Failed to compress image: $absolutePath"
         }
-        Pair(byteArrayOutputStream.toString(Charsets.ISO_8859_1.name()), "image/jpeg")
+        check(outputStream.size() > 0) { "Empty JPEG encoding" }
+        outputStream.toByteArray()
     } finally {
         if (normalizedBitmap !== bitmap) {
             normalizedBitmap.recycle()
@@ -205,20 +242,39 @@ private fun File.encodeToBase64Streaming(): String {
     return byteArrayOutputStream.toString(Charsets.ISO_8859_1.name())
 }
 
-internal fun calculateImageInSampleSize(
+internal data class ImageSize(val width: Int, val height: Int)
+
+/** 等比缩放到长边不超过 [maxDimension]、总像素不超过 [maxPixels]，已在限制内时保持原尺寸 */
+internal fun calculateImageTargetSize(
     width: Int,
     height: Int,
     maxDimension: Int,
     maxPixels: Long
+): ImageSize {
+    if (width <= 0 || height <= 0) return ImageSize(width, height)
+
+    val pixelScale = sqrt(maxPixels.toDouble() / (width.toLong() * height))
+    val dimensionScale = maxDimension.toDouble() / max(width, height)
+    val scale = minOf(1.0, pixelScale, dimensionScale)
+    if (scale >= 1.0) return ImageSize(width, height)
+
+    return ImageSize(
+        width = (width * scale).toInt().coerceAtLeast(1),
+        height = (height * scale).toInt().coerceAtLeast(1)
+    )
+}
+
+/** 不让采样后的尺寸小于目标尺寸的最大 2 的幂次采样率 */
+internal fun calculateImageInSampleSize(
+    width: Int,
+    height: Int,
+    targetWidth: Int,
+    targetHeight: Int
 ): Int {
     if (width <= 0 || height <= 0) return 1
 
     var inSampleSize = 1
-    while (
-        (height / inSampleSize) > maxDimension ||
-        (width / inSampleSize) > maxDimension ||
-        (width.toLong() / inSampleSize) * (height.toLong() / inSampleSize) > maxPixels
-    ) {
+    while (width / (inSampleSize * 2) >= targetWidth && height / (inSampleSize * 2) >= targetHeight) {
         inSampleSize *= 2
     }
     return inSampleSize
@@ -237,7 +293,7 @@ private fun File.guessMimeType(): Result<String> = runCatching {
                 "heic", "heix", "heim", "heis",
                 "hevc", "hevx", "hevm", "hevs",
                 "mif1", "msf1", "heif",
-                    -> return@runCatching "image/heic"
+                -> return@runCatching "image/heic"
 
                 "avif", "avis" -> return@runCatching "image/avif"
             }

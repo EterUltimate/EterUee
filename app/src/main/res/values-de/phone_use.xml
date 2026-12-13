@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="assistant_page_local_tools_phone_use_title">Telefonnutzung</string>
+  <string name="assistant_page_local_tools_phone_use_desc">Lass die KI den Bildschirm lesen und andere Apps auf diesem Telefon bedienen</string>
+  <string name="assistant_page_local_tools_phone_use_service_off">Der Bedienungshilfe-Dienst ist deaktiviert. Schalte diesen Schalter aus und wieder ein, um die Einstellungen zu öffnen. Wenn das System die Option ausgraut, erlaube zuerst eingeschränkte Einstellungen für diese App in den App-Infos.</string>
+  <string name="assistant_page_local_tools_phone_use_enable_service">Aktiviere \"EterUee Phone Use\" in den Bedienungshilfen-Einstellungen</string>
+  <string name="assistant_page_local_tools_phone_use_floating_window_required">Aktiviere zuerst das schwebende Hintergrundfenster</string>
+  <string name="phone_use_accessibility_description">Ermöglicht dem KI-Assistenten, den Bildschirm zu lesen und Tippen, Wischen und Texteingaben für dich auszuführen, wenn du das Phone-Use-Tool aktivierst. Es wird nichts ausgeführt, solange der Assistent keine von dir angeforderte Aufgabe ausführt.</string>
+  <string name="chat_message_tool_phone_use_observe">Bildschirm lesen</string>
+  <string name="chat_message_tool_phone_use_screenshot">Screenshot aufnehmen</string>
+  <string name="chat_message_tool_phone_use_tap">Tippen</string>
+  <string name="chat_message_tool_phone_use_tap_target">Auf %1$s tippen</string>
+  <string name="chat_message_tool_phone_use_long_press">Lange drücken</string>
+  <string name="chat_message_tool_phone_use_long_press_target">%1$s lange drücken</string>
+  <string name="chat_message_tool_phone_use_swipe">Wischen</string>
+  <string name="chat_message_tool_phone_use_swipe_path">Wischen: %1$s → %2$s</string>
+  <string name="chat_message_tool_phone_use_scroll_up">Nach oben scrollen</string>
+  <string name="chat_message_tool_phone_use_scroll_down">Nach unten scrollen</string>
+  <string name="chat_message_tool_phone_use_scroll_left">Nach links scrollen</string>
+  <string name="chat_message_tool_phone_use_scroll_right">Nach rechts scrollen</string>
+  <string name="chat_message_tool_phone_use_type">Text eingeben</string>
+  <string name="chat_message_tool_phone_use_type_text">Text eingeben: %1$s</string>
+  <string name="chat_message_tool_phone_use_press_back">Zurück drücken</string>
+  <string name="chat_message_tool_phone_use_press_home">Zum Startbildschirm wechseln</string>
+  <string name="chat_message_tool_phone_use_press_recents">Zuletzt verwendete Apps öffnen</string>
+  <string name="chat_message_tool_phone_use_press_notifications">Benachrichtigungen öffnen</string>
+  <string name="chat_message_tool_phone_use_press_enter">Enter drücken</string>
+  <string name="chat_message_tool_phone_use_open_app">App öffnen</string>
+  <string name="chat_message_tool_phone_use_open_app_name">App öffnen: %1$s</string>
+  <string name="chat_message_tool_phone_use_list_apps">Apps auflisten</string>
+  <string name="chat_message_tool_phone_use_wait">%1$s Sekunden warten</string>
+</resources>

@@ -22,6 +22,8 @@ import kotlinx.serialization.json.put
 import com.eterultimate.eteruee.ai.core.MessageRole
 import com.eterultimate.eteruee.ai.core.Tool
 import com.eterultimate.eteruee.ai.core.merge
+import com.eterultimate.eteruee.ai.ui.RequestUsage
+import com.eterultimate.eteruee.service.BackgroundShellManager
 import com.eterultimate.eteruee.ai.provider.CustomBody
 import com.eterultimate.eteruee.ai.provider.Model
 import com.eterultimate.eteruee.ai.provider.Provider
@@ -42,6 +44,9 @@ import com.eterultimate.eteruee.ai.ui.UIMessagePart
 import com.eterultimate.eteruee.ai.ui.ToolApprovalState
 import com.eterultimate.eteruee.ai.ui.handleMessageChunk
 import com.eterultimate.eteruee.ai.ui.limitContext
+import com.eterultimate.eteruee.data.model.activeContext
+import com.eterultimate.eteruee.data.model.withContinuationHint
+import kotlinx.coroutines.CompletableDeferred
 import com.eterultimate.eteruee.R
 import com.eterultimate.eteruee.data.ai.transformers.InputMessageTransformer
 import com.eterultimate.eteruee.data.ai.transformers.MessageTransformer
@@ -75,7 +80,10 @@ private class StreamChunkHandlingException(cause: Throwable) : RuntimeException(
 @Serializable
 sealed interface GenerationChunk {
     data class Messages(
-        val messages: List<UIMessage>
+        val messages: List<UIMessage>,
+        // The producer must wait for the collector to save completed tools and insert a summary.
+        @kotlinx.serialization.Transient
+        val afterTools: CompletableDeferred<List<UIMessage>?>? = null,
     ) : GenerationChunk
 }
 
@@ -96,6 +104,7 @@ class GenerationHandler(
         memories: List<AssistantMemory>? = null,
         tools: List<Tool> = emptyList(),
         maxSteps: Int = 256,
+        checkpointTools: Boolean = false,
         processingStatus: MutableStateFlow<String?> = MutableStateFlow(null),
         conversationSystemPrompt: String? = null,
         conversationId: Uuid? = null,
@@ -111,7 +120,6 @@ class GenerationHandler(
             Log.i(TAG, "streamText: start step #$stepIndex (${model.id})")
 
             val toolsInternal = buildList {
-                Log.i(TAG, "generateInternal: build tools($assistant)")
                 if (assistant.enableMemory == true) {
                     val memoryAssistantId = if (assistant.useGlobalMemory) {
                         MemoryRepository.GLOBAL_MEMORY_ID
@@ -323,7 +331,7 @@ class GenerationHandler(
                             }.getOrElse {
                                 error("Invalid tool arguments JSON for ${tool.toolName}: ${it.message}")
                             }
-                            Log.i(TAG, "generateText: executing tool ${toolDef.name} with args: $args")
+                            Log.i(TAG, "generateText: executing tool ${toolDef.name}")
                             val result = toolDef.execute(args)
                             executedTools += tool.copy(output = result)
                         }.onFailure {
@@ -363,6 +371,7 @@ class GenerationHandler(
                 } else part
             }
             messages = messages.dropLast(1) + lastMessage.copy(parts = updatedParts)
+            val resume = if (checkpointTools) CompletableDeferred<List<UIMessage>?>() else null
             emit(
                 GenerationChunk.Messages(
                     messages.transforms(
@@ -371,9 +380,11 @@ class GenerationHandler(
                         model = model,
                         assistant = assistant,
                         settings = settings
-                    )
+                    ),
+                    afterTools = resume,
                 )
             )
+            resume?.await()?.let { messages = it }
         }
 
     }.flowOn(Dispatchers.IO)
@@ -396,7 +407,7 @@ class GenerationHandler(
         conversationModeInjectionIds: Set<Uuid> = emptySet(),
         conversationLorebookIds: Set<Uuid> = emptySet(),
     ) {
-        val internalMessages = buildInternalMessages(
+        val requestMessages = buildInternalMessages(
             assistant = assistant,
             settings = settings,
             messages = messages,
@@ -410,6 +421,14 @@ class GenerationHandler(
             conversationLorebookIds = conversationLorebookIds,
         )
 
+        // Keep tool output out of the system prompt and the persisted conversation.
+        val notices = conversationId?.let { BackgroundShellManager.takeNotices(it.toString()) }.orEmpty()
+        val internalMessages = if (notices.isEmpty()) requestMessages else {
+            val notice = UIMessage.user(notices.joinToString("\n")).copy(isSynthetic = true)
+            val position = requestMessages.indexOfLast { it.role == MessageRole.USER }.takeIf { it >= 0 }
+                ?: requestMessages.size
+            requestMessages.toMutableList().apply { add(position, notice) }
+        }
         var messages: List<UIMessage> = messages
         val params = TextGenerationParams(
             model = model,
@@ -446,6 +465,7 @@ class GenerationHandler(
                 var retryCount = 0
 
                 while (true) {
+                    val requestUsage = RequestUsage(responseBaseMessages.last())
                     var attemptMessages = responseBaseMessages
                     try {
                         providerImpl.streamText(
@@ -458,14 +478,8 @@ class GenerationHandler(
                                     processingStatus.value = null
                                 }
                                 attemptMessages = attemptMessages.handleMessageChunk(chunk = chunk, model = model)
-                                chunk.usage?.let { usage ->
-                                    attemptMessages = attemptMessages.mapIndexed { index, message ->
-                                        if (index == attemptMessages.lastIndex) {
-                                            message.copy(usage = message.usage.merge(usage))
-                                        } else {
-                                            message
-                                        }
-                                    }
+                                attemptMessages = attemptMessages.updateLastAssistant { message ->
+                                    requestUsage.applyTo(message, chunk.usage)
                                 }
                                 onUpdateMessages(attemptMessages)
                             } catch (error: CancellationException) {
@@ -500,17 +514,9 @@ class GenerationHandler(
                         params = params,
                     )
                 }
-                messages = messages.handleMessageChunk(chunk = chunk, model = model)
-                chunk.usage?.let { usage ->
-                    messages = messages.mapIndexed { index, message ->
-                        if (index == messages.lastIndex) {
-                            message.copy(
-                                usage = message.usage.merge(usage)
-                            )
-                        } else {
-                            message
-                        }
-                    }
+                val requestUsage = RequestUsage(messages.lastOrNull())
+                messages = messages.handleMessageChunk(chunk = chunk, model = model).updateLastAssistant { message ->
+                    requestUsage.applyTo(message, chunk.usage)
                 }
                 onUpdateMessages(messages)
             }
@@ -757,11 +763,11 @@ class GenerationHandler(
                 }
                 tools.forEach { tool ->
                     appendLine()
-                    append(tool.systemPrompt(model, messages))
+                    append(tool.systemPrompt(model, messages.activeContext()))
                 }
             }
             if (system.isNotBlank()) add(UIMessage.system(prompt = system).copy(isSynthetic = true))
-            addAll(messages.limitContext(assistant.contextMessageSize))
+            addAll(messages.activeContext().withContinuationHint().limitContext(assistant.contextMessageSize))
         }.transforms(
             transformers = transformers,
             context = context,

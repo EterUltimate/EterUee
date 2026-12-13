@@ -394,14 +394,11 @@ private fun HtmlParagraphContent(
 @Composable
 private fun HtmlHeading(element: Element, onClickCitation: (String) -> Unit) {
     val level = element.tagName().removePrefix("h").toIntOrNull() ?: 1
-    val headingStyle = when (level) {
-        1 -> HeaderStyle.H1
-        2 -> HeaderStyle.H2
-        3 -> HeaderStyle.H3
-        4 -> HeaderStyle.H4
-        5 -> HeaderStyle.H5
-        else -> HeaderStyle.H6
-    }
+    val headingStyle = TextStyle(
+        fontStyle = FontStyle.Normal,
+        fontWeight = FontWeight.Bold,
+        fontSize = (24 - 2 * (level.coerceIn(1, 6) - 1)).sp,
+    )
     val verticalPadding = when (level) {
         1 -> 16.dp; 2 -> 14.dp; 3 -> 12.dp; 4 -> 10.dp; 5 -> 8.dp; else -> 6.dp
     }

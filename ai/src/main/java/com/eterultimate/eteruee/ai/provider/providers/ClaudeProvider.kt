@@ -1,9 +1,12 @@
 package com.eterultimate.eteruee.ai.provider.providers
 
 import android.content.Context
-import android.util.Log
+import com.eterultimate.eteruee.ai.util.logRequestBody
+import com.eterultimate.eteruee.ai.util.logResponseContent
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.withContext
@@ -114,7 +117,7 @@ class ClaudeProvider(private val client: OkHttpClient, context: Context? = null)
             .configureReferHeaders(providerSetting.baseUrl)
             .build()
 
-        Log.i(TAG, "generateText: ${json.encodeToString(requestBody)}")
+        logRequestBody(TAG, "generateText") { json.encodeToString(requestBody) }
 
         val response = client.newCall(request).await()
         if (!response.isSuccessful) {
@@ -162,33 +165,47 @@ class ClaudeProvider(private val client: OkHttpClient, context: Context? = null)
             .configureReferHeaders(providerSetting.baseUrl)
             .build()
 
-        Log.i(TAG, "streamText: ${json.encodeToString(requestBody)}")
+        logRequestBody(TAG, "streamText") { json.encodeToString(requestBody) }
 
         requestBody["messages"]!!.jsonArray.forEach {
-            Log.i(TAG, "streamText: $it")
+            logResponseContent(TAG) { "streamText: $it" }
         }
 
         val listener = object : EventSourceListener() {
+            private val signatures = mutableMapOf<String, StringBuilder>()
             override fun onEvent(
                 eventSource: EventSource,
                 id: String?,
                 type: String?,
                 data: String
             ) {
-                Log.d(TAG, "onEvent: type=$type, data=$data")
+                logResponseContent(TAG) { "onEvent: type=$type, data=$data" }
                 if (data == "[DONE]") {
                     return
                 }
 
                 val dataJson = json.parseToJsonElement(data).jsonObject
+                val blockIndex = dataJson["index"]?.jsonPrimitiveOrNull?.contentOrNull.orEmpty()
                 val deltaMessage = parseMessage(buildJsonArray {
                     val contentBlockObj = dataJson["content_block"]?.jsonObject
                     val deltaObj = dataJson["delta"]?.jsonObject
                     if (contentBlockObj != null) {
                         add(contentBlockObj)
                     }
-                    if (deltaObj != null) {
+                    if (deltaObj?.get("type")?.jsonPrimitiveOrNull?.contentOrNull == "signature_delta") {
+                        val fragment = deltaObj["signature"]?.jsonPrimitiveOrNull?.contentOrNull.orEmpty()
+                        signatures.getOrPut(blockIndex) { StringBuilder() }.append(fragment)
+                    } else if (deltaObj != null) {
                         add(deltaObj)
+                    }
+                    // Signatures may span several events. Emit the complete value once, at the block boundary.
+                    if (type == "content_block_stop") {
+                        signatures.remove(blockIndex)?.let { signature ->
+                            add(buildJsonObject {
+                                put("type", "signature_delta")
+                                put("signature", signature.toString())
+                            })
+                        }
                     }
                 })
                 val tokenUsage = parseTokenUsage(dataJson)
@@ -208,7 +225,7 @@ class ClaudeProvider(private val client: OkHttpClient, context: Context? = null)
 
                 when (type) {
                     "message_stop" -> {
-                        Log.d(TAG, "Stream ended")
+                        logResponseContent(TAG) { "Stream ended" }
                         close()
                     }
 
@@ -225,19 +242,17 @@ class ClaudeProvider(private val client: OkHttpClient, context: Context? = null)
             override fun onFailure(eventSource: EventSource, t: Throwable?, response: Response?) {
                 var exception = t
 
-                t?.printStackTrace()
-                Log.e(TAG, "onFailure: ${t?.javaClass?.name} ${t?.message} / $response")
+                logResponseContent(TAG) { "onFailure: ${t?.javaClass?.name} ${t?.message} / $response" }
 
                 val bodyRaw = response?.body?.stringSafe()
                 try {
                     if (!bodyRaw.isNullOrBlank()) {
                         val bodyElement = Json.parseToJsonElement(bodyRaw)
-                        Log.i(TAG, "Error response: $bodyElement")
+                        logResponseContent(TAG) { "Error response: $bodyElement" }
                         exception = bodyElement.parseErrorDetail()
                     }
                 } catch (e: Throwable) {
-                    Log.w(TAG, "onFailure: failed to parse from $bodyRaw")
-                    e.printStackTrace()
+                    logResponseContent(TAG) { "onFailure: failed to parse from $bodyRaw" }
                 } finally {
                     close(exception)
                 }
@@ -252,12 +267,12 @@ class ClaudeProvider(private val client: OkHttpClient, context: Context? = null)
             .newEventSource(request, listener)
 
         awaitClose {
-            Log.d(TAG, "Closing eventSource")
+            logResponseContent(TAG) { "Closing eventSource" }
             eventSource.cancel()
         }
-    }
+    }.buffer(Channel.UNLIMITED)
 
-    private fun buildMessageRequest(
+    internal fun buildMessageRequest(
         providerSetting: ProviderSetting.Claude,
         messages: List<UIMessage>,
         params: TextGenerationParams,
@@ -462,16 +477,22 @@ class ClaudeProvider(private val client: OkHttpClient, context: Context? = null)
                     put("data", encoded.base64)
                 })
             }.onFailure {
-                Log.w(TAG, "encode image failed: $url", it)
+                logResponseContent(TAG) { "encode image failed: $it" }
                 put("type", "text")
                 put("text", "")
             }
         }
 
         is UIMessagePart.Reasoning -> buildJsonObject {
-            put("type", "thinking")
-            put("thinking", reasoning)
-            metadata?.forEach { (key, value) -> put(key, value) }
+            val redacted = metadata?.get("redactedData")?.jsonPrimitiveOrNull?.contentOrNull
+            if (redacted != null) {
+                put("type", "redacted_thinking")
+                put("data", redacted)
+            } else {
+                put("type", "thinking")
+                put("thinking", reasoning)
+                metadata?.get("signature")?.let { put("signature", it) }
+            }
         }
 
         else -> null
@@ -495,7 +516,7 @@ class ClaudeProvider(private val client: OkHttpClient, context: Context? = null)
         }
     }
 
-    private fun parseMessage(content: JsonArray): UIMessage {
+    internal fun parseMessage(content: JsonArray): UIMessage {
         val parts = mutableListOf<UIMessagePart>()
 
         content.forEach { contentBlock ->
@@ -530,7 +551,14 @@ class ClaudeProvider(private val client: OkHttpClient, context: Context? = null)
 
                 "redacted_thinking" -> {
                     val data = block["data"]?.jsonPrimitiveOrNull?.contentOrNull
-                    println(data)
+                    if (data != null) {
+                        parts.add(UIMessagePart.Reasoning(
+                            reasoning = "",
+                            createdAt = Clock.System.now(),
+                            finishedAt = null,
+                            metadata = buildJsonObject { put("redactedData", data) }
+                        ))
+                    }
                 }
 
                 "tool_use" -> {

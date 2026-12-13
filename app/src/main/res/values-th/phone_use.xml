@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="chat_message_tool_phone_use_tap">แตะ</string>
+  <string name="chat_message_tool_phone_use_tap_target">แตะ %1$s</string>
+  <string name="chat_message_tool_phone_use_long_press">กดค้าง</string>
+  <string name="chat_message_tool_phone_use_long_press_target">กดค้างที่ %1$s</string>
+  <string name="chat_message_tool_phone_use_swipe">ปัด</string>
+  <string name="chat_message_tool_phone_use_swipe_path">ปัด %1$s → %2$s</string>
+  <string name="chat_message_tool_phone_use_scroll_up">เลื่อนขึ้น</string>
+  <string name="chat_message_tool_phone_use_scroll_down">เลื่อนลง</string>
+  <string name="chat_message_tool_phone_use_scroll_left">เลื่อนไปทางซ้าย</string>
+  <string name="chat_message_tool_phone_use_scroll_right">เลื่อนไปทางขวา</string>
+  <string name="chat_message_tool_phone_use_type">พิมพ์ข้อความ</string>
+  <string name="chat_message_tool_phone_use_type_text">ป้อนข้อความ: %1$s</string>
+  <string name="chat_message_tool_phone_use_press_back">กดปุ่มย้อนกลับ</string>
+  <string name="chat_message_tool_phone_use_press_home">ไปที่หน้าจอหลัก</string>
+  <string name="chat_message_tool_phone_use_press_recents">เปิดแอปที่ใช้ล่าสุด</string>
+  <string name="chat_message_tool_phone_use_press_notifications">เปิดการแจ้งเตือน</string>
+  <string name="chat_message_tool_phone_use_press_enter">กด Enter</string>
+  <string name="chat_message_tool_phone_use_open_app">เปิดแอป</string>
+  <string name="chat_message_tool_phone_use_open_app_name">เปิดแอป: %1$s</string>
+  <string name="chat_message_tool_phone_use_list_apps">แสดงรายการแอป</string>
+  <string name="assistant_page_local_tools_phone_use_restart_service">ปิดและเปิด \"EterUee Phone Use\" อีกครั้งในการตั้งค่าการช่วยเหลือพิเศษ</string>
+  <string name="assistant_page_local_tools_phone_use_floating_window_required">เปิดหน้าต่างลอยเบื้องหลังก่อน</string>
+  <string name="phone_use_accessibility_description">อนุญาตให้ผู้ช่วย AI อ่านหน้าจอและแตะ ปัด และป้อนข้อความแทนคุณเมื่อคุณเปิดใช้เครื่องมือ Phone Use โดยระบบจะไม่ดำเนินการใดๆ เว้นแต่ผู้ช่วยกำลังทำงานที่คุณขอ</string>
+  <string name="chat_message_tool_phone_use_observe">อ่านหน้าจอ</string>
+  <string name="chat_message_tool_phone_use_screenshot">จับภาพหน้าจอ</string>
+  <string name="chat_message_tool_phone_use_wait">รอ %1$s วินาที</string>
+  <string name="assistant_page_local_tools_phone_use_title">Phone Use</string>
+  <string name="assistant_page_local_tools_phone_use_desc">ให้ AI อ่านหน้าจอและควบคุมแอปอื่นบนโทรศัพท์นี้</string>
+  <string name="assistant_page_local_tools_phone_use_service_off">บริการการช่วยเหลือพิเศษปิดอยู่ ปิดแล้วเปิดสวิตช์นี้อีกครั้งเพื่อเปิดการตั้งค่า หากระบบแสดงตัวเลือกนี้เป็นสีเทา ให้อนุญาตการตั้งค่าที่ถูกจำกัดสำหรับแอปนี้ในข้อมูลแอปก่อน</string>
+  <string name="assistant_page_local_tools_phone_use_enable_service">เปิด \"EterUee Phone Use\" ในการตั้งค่าการช่วยเหลือพิเศษ</string>
+  <string name="assistant_page_local_tools_phone_use_service_stopped">ระบบได้หยุดบริการการช่วยเหลือพิเศษแล้ว แม้ว่าการตั้งค่าระบบยังแสดงว่าเปิดอยู่ (โทรศัพท์บางรุ่นทำเช่นนี้หลังจากปัดแอปออกจากแอปที่ใช้ล่าสุด) ปิดแล้วเปิดสวิตช์นี้อีกครั้งเพื่อเปิดการตั้งค่า จากนั้นปิดและเปิด \"EterUee Phone Use\" ที่นั่น การล็อก EterUee ไว้ในแอปที่ใช้ล่าสุดและอนุญาตให้เริ่มทำงานอัตโนมัติจะช่วยป้องกันไม่ให้เกิดซ้ำ</string>
+</resources>

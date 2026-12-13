@@ -4,17 +4,13 @@ import android.content.Context
 import android.util.Log
 import com.eterultimate.eteruee.workspace.WorkspaceSandboxManager
 import java.io.File
-import java.util.concurrent.Callable
-import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
 
 private const val TAG = "LocalShellRunner"
 
 object LocalShellRunner {
     const val SHELL_PATH = "/system/bin/sh"
     const val EXECUTOR_NAME = "eteruee-termux-local"
-
-    private val executor = Executors.newCachedThreadPool()
 
     data class ShellResult(
         val stdout: String,
@@ -48,12 +44,13 @@ object LocalShellRunner {
             .toTypedArray()
     }
 
-    fun executeBlocking(
+    suspend fun execute(
         context: Context,
         command: String,
         workingDir: String? = null,
         stdin: String? = null,
         timeoutSeconds: Int = 30,
+        onOutput: ((String) -> Unit)? = null,
     ): ShellResult {
         val cwd = workingDir
             ?.takeIf { it.isNotBlank() }
@@ -62,60 +59,23 @@ object LocalShellRunner {
 
         return try {
             if (!cwd.exists()) cwd.mkdirs()
-            val process = ProcessBuilder(SHELL_PATH, "-c", command)
+            val builder = ProcessBuilder(SHELL_PATH, "-c", command)
                 .directory(cwd)
                 .apply {
                     environment().putAll(defaultEnvironment(context))
                 }
-                .start()
 
-            if (stdin != null) {
-                process.outputStream.bufferedWriter(Charsets.UTF_8).use { writer ->
-                    writer.write(stdin)
-                }
-            } else {
-                process.outputStream.close()
-            }
-
-            val stdoutFuture = executor.submit(Callable {
-                process.inputStream.bufferedReader(Charsets.UTF_8).readText()
-            })
-            val stderrFuture = executor.submit(Callable {
-                process.errorStream.bufferedReader(Charsets.UTF_8).readText()
-            })
-
-            val safeTimeout = timeoutSeconds.coerceAtLeast(1).toLong()
-            val completed = process.waitFor(safeTimeout, TimeUnit.SECONDS)
-            if (!completed) {
-                process.destroyForcibly()
-            }
-
-            val stdout = runCatching {
-                stdoutFuture.get(1, TimeUnit.SECONDS)
-            }.getOrDefault("")
-            val stderr = runCatching {
-                stderrFuture.get(1, TimeUnit.SECONDS)
-            }.getOrDefault("")
-
-            if (!completed) {
-                ShellResult(
-                    stdout = stdout,
-                    stderr = stderr + "\n[TIMEOUT] Command timed out after ${safeTimeout}s",
-                    exitCode = -1,
-                    executor = EXECUTOR_NAME,
-                    shell = SHELL_PATH,
-                    workingDir = cwd.absolutePath,
-                )
-            } else {
-                ShellResult(
-                    stdout = stdout,
-                    stderr = stderr,
-                    exitCode = process.exitValue(),
-                    executor = EXECUTOR_NAME,
-                    shell = SHELL_PATH,
-                    workingDir = cwd.absolutePath,
-                )
-            }
+            val result = ShellProcess.run(builder, stdin, timeoutSeconds.coerceAtLeast(1).toLong(), onOutput)
+            ShellResult(
+                stdout = result.stdout,
+                stderr = result.stderr,
+                exitCode = result.exitCode,
+                executor = EXECUTOR_NAME,
+                shell = SHELL_PATH,
+                workingDir = cwd.absolutePath,
+            )
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.e(TAG, "Shell execution failed", e)
             ShellResult(

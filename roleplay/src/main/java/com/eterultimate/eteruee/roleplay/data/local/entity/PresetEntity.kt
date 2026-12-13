@@ -10,7 +10,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.longOrNull
-import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * 生成预设数据库实体
@@ -75,14 +74,10 @@ data class PresetEntity(
 
         private fun JsonObject.toPrimitiveMap(): Map<String, Any> {
             return mapValues { (_, value) ->
-                if (value == JsonNull) {
-                    ""
-                } else {
-                    val primitive = value.jsonPrimitive
-                    primitive.booleanOrNull
-                        ?: primitive.longOrNull
-                        ?: primitive.doubleOrNull
-                        ?: primitive.toString().trim('"')
+                when {
+                    value !is JsonPrimitive || value == JsonNull -> value
+                    value.isString -> value.content
+                    else -> value.booleanOrNull ?: value.longOrNull ?: value.doubleOrNull ?: value
                 }
             }
         }

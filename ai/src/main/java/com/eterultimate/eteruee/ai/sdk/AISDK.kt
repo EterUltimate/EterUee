@@ -8,6 +8,7 @@ import com.eterultimate.eteruee.ai.core.TokenUsage
 import com.eterultimate.eteruee.ai.core.Tool
 import com.eterultimate.eteruee.ai.provider.CustomHeader
 import com.eterultimate.eteruee.ai.provider.Model
+import com.eterultimate.eteruee.ai.core.ReasoningLevel
 import com.eterultimate.eteruee.ai.ui.UIMessage
 
 /**
@@ -71,7 +72,8 @@ data class StreamTextRequest(
     @Transient
     val tools: List<Tool> = emptyList(),
     val customHeaders: List<CustomHeader> = emptyList(),
-    val customBody: List<com.eterultimate.eteruee.ai.provider.CustomBody> = emptyList()
+    val customBody: List<com.eterultimate.eteruee.ai.provider.CustomBody> = emptyList(),
+    val reasoningLevel: ReasoningLevel = ReasoningLevel.OFF
 )
 
 /**

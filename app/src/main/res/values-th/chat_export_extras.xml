@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="chat_page_export_failed">ส่งออกล้มเหลว: %1$s</string>
+  <string name="chat_page_export_include_reasoning">ส่งออกการให้เหตุผล</string>
+  <string name="media_creation_page_save_to_gallery">บันทึกไปยังแกลเลอรี</string>
+  <string name="media_creation_page_gallery_write_failed">ไม่สามารถบันทึกลงแกลเลอรีได้</string>
+  <string name="chat_request_out_of_memory">หน่วยความจำไม่เพียงพอสำหรับสร้างคำขอ โปรดลบรูปขนาดใหญ่บางรูปหรือเริ่มการสนทนาใหม่</string>
+</resources>

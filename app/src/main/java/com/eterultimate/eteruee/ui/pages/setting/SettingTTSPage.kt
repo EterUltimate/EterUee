@@ -58,6 +58,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.eterultimate.eteruee.R
+import com.eterultimate.eteruee.ui.pages.setting.components.ASRSettingsButton
 import com.eterultimate.eteruee.data.datastore.DEFAULT_SYSTEM_TTS_ID
 import com.eterultimate.eteruee.ui.components.nav.BackButton
 import com.eterultimate.eteruee.ui.components.ui.AutoAIIcon
@@ -91,6 +92,7 @@ fun SettingTTSPage(vm: SettingVM = koinViewModel()) {
                     BackButton()
                 },
                 actions = {
+                    ASRSettingsButton(settings, vm::updateSettings)
                     AddTTSProviderButton { added ->
                         vm.updateSettings { it.copy(ttsProviders = listOf(added) + it.ttsProviders) }
                     }
@@ -388,6 +390,7 @@ private fun TTSProviderItem(
                             is TTSProviderSetting.Step -> "Step"
                             is TTSProviderSetting.ElevenLabs -> "ElevenLabs"
                             is TTSProviderSetting.Volcengine -> "火山引擎"
+                            is TTSProviderSetting.DeepSeek -> "DeepSeek"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -453,7 +456,7 @@ private fun TTSProviderItem(
                                 onEdit()
                             },
                             leadingIcon = {
-                                Icon(HugeIcons.PencilEdit01, contentDescription = null)
+                                Icon(HugeIcons.PencilEdit01, contentDescription = stringResource(R.string.edit))
                             }
                         )
                         DropdownMenuItem(
@@ -463,7 +466,7 @@ private fun TTSProviderItem(
                                 onDelete()
                             },
                             leadingIcon = {
-                                Icon(HugeIcons.Delete01, contentDescription = null)
+                                Icon(HugeIcons.Delete01, contentDescription = stringResource(R.string.delete))
                             },
                             enabled = provider.id != DEFAULT_SYSTEM_TTS_ID
                         )

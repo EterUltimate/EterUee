@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="chat_page_voice_retry">Erneut versuchen</string>
+  <string name="chat_page_compress_checkpoint_title">Frühere Nachrichten zu einer Zusammenfassung komprimiert</string>
+  <string name="chat_page_compress_checkpoint_hint">Nachrichten oberhalb dieser Linie werden nicht mehr an das Modell gesendet; diese Zusammenfassung ersetzt sie. Lösche die Zusammenfassung, um den vollständigen Verlauf erneut zu senden.</string>
+  <string name="chat_page_compress_blocked_generating">Stoppe die Generierung, bevor du den Kontext komprimierst</string>
+  <string name="chat_page_compress_nothing_to_compress">Keine neuen Nachrichten seit der letzten Zusammenfassung zum Komprimieren</string>
+  <string name="chat_page_compress_handle_pending_tools">Bearbeite die ausstehenden Tool-Aufrufe vor dem Komprimieren</string>
+  <string name="chat_page_compress_tool_call_response">Das Modell hat versucht, ein Tool aufzurufen, statt die Zusammenfassung zu schreiben. Bitte versuche es erneut.</string>
+  <string name="chat_page_compress_conversation_changed">Die Unterhaltung hat sich während der Komprimierung geändert. Bitte versuche es erneut.</string>
+  <string name="setting_display_page_enable_quote_highlight_title">Zitierten Text hervorheben</string>
+  <string name="setting_display_page_enable_quote_highlight_desc">Text in Anführungszeichen mit der Themenfarbe einfärben, damit Dialoge von Figuren besser auffallen</string>
+  <string name="history_page_select">Auswählen</string>
+  <string name="history_page_selected_count">%1$d ausgewählt</string>
+  <string name="history_page_exit_selection">Auswahl beenden</string>
+  <string name="history_page_delete_selected_text">Die %1$d ausgewählten Unterhaltungen werden gelöscht. Dies kann nicht rückgängig gemacht werden.</string>
+  <string name="chat_page_conversation_map">Konversationskarte</string>
+  <string name="setting_display_page_auto_compress_title">Kontext automatisch komprimieren</string>
+  <string name="setting_display_page_auto_compress_desc">Komprimiert nach einer Antwort den Verlauf automatisch zu einer Zusammenfassung, wenn die Kontextauslastung den festgelegten Anteil überschreitet</string>
+  <string name="setting_display_page_auto_compress_threshold_title">Auslöseverhältnis</string>
+  <string name="setting_display_page_auto_compress_threshold_desc">Relativ zum Kontextfenster des Chatmodells</string>
+  <string name="error_title_auto_compress">Automatische Komprimierung fehlgeschlagen</string>
+  <string name="setting_display_page_split_assistant_bubble_title">Blasen nach Absatz aufteilen</string>
+  <string name="setting_display_page_split_assistant_bubble_desc">Jeden Absatz einer Assistentenantwort in einer eigenen Blase anzeigen</string>
+  <string name="setting_display_page_chat_scroll_mode_title">Nach dem Senden</string>
+  <string name="setting_display_page_chat_scroll_mode_desc">Deine Nachricht oben halten oder mit der Antwort mitscrollen</string>
+  <string name="setting_display_page_chat_scroll_mode_pin">Meine Nachricht anheften</string>
+  <string name="setting_display_page_chat_scroll_mode_follow">Antwort folgen</string>
+  <string name="setting_display_page_chain_of_thought_style_title">Stil für Denken &amp; Tool-Schritte</string>
+  <string name="setting_display_page_chain_of_thought_style_text">Text</string>
+  <string name="setting_display_page_swipe_to_conversation_map_title">Nach links wischen für Konversationskarte</string>
+  <string name="setting_display_page_swipe_to_conversation_map_desc">Wische auf der Chat-Seite nach links, um die Konversationskarte zu öffnen. Deaktiviere dies, um zu vermeiden, dass sie beim Scrollen durch Formeln oder Code versehentlich geöffnet wird</string>
+  <string name="home_page_tab_conversations">Chats</string>
+  <string name="home_page_tab_assistants">Assistenten</string>
+  <string name="home_page_replying">Antwortet…</string>
+  <string name="home_page_empty_hint">Tippe unten rechts auf die Schaltfläche, um deinen ersten Chat zu starten</string>
+  <string name="home_page_detail_placeholder">Wähle einen Chat aus, um zu beginnen</string>
+  <string name="home_page_choose_assistant">Wähle einen Assistenten</string>
+  <string name="profile_page_tools">Tools</string>
+  <string name="setting_page_im_mode">IM-Modus</string>
+  <string name="setting_page_im_mode_desc">Alle Chats auf dem Startbildschirm anzeigen, statt sie nach Assistent zu trennen</string>
+</resources>

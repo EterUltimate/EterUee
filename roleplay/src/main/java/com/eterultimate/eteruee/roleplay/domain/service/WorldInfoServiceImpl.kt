@@ -2,6 +2,7 @@ package com.eterultimate.eteruee.roleplay.domain.service
 
 import android.content.Context
 import android.net.Uri
+import com.eterultimate.eteruee.roleplay.data.tavern.readLimited
 import com.eterultimate.eteruee.roleplay.data.local.RolePlayFileStorage
 import com.eterultimate.eteruee.roleplay.data.local.dao.WorldInfoDAO
 import com.eterultimate.eteruee.roleplay.data.local.entity.WorldInfoEntity
@@ -10,6 +11,9 @@ import com.eterultimate.eteruee.roleplay.data.tavern.TavernWorldInfoCodec
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.flowOn
+import com.eterultimate.eteruee.roleplay.data.serialization.RoleplayJson
+import kotlinx.serialization.json.JsonObject
 import kotlinx.coroutines.withContext
 import java.time.Instant
 import kotlin.uuid.Uuid
@@ -26,9 +30,20 @@ class WorldInfoServiceImpl(
     override fun getAllWorldInfos(): Flow<List<WorldInfo>> {
         return worldInfoDao.getAllWorldInfos().map { entities ->
             entities.map { WorldInfoEntity.toModel(it) }
-        }
+        }.flowOn(Dispatchers.Default)
     }
     
+    override suspend fun inventory(): List<WorldInfoSummary> = withContext(Dispatchers.IO) {
+        worldInfoDao.inventory().map { row ->
+            WorldInfoSummary(
+                fileId = row.id,
+                name = row.name,
+                extensions = row.extensionsJson?.let { RoleplayJson.decodeFromString<JsonObject>(it) }
+                    ?: JsonObject(emptyMap())
+            )
+        }
+    }
+
     override suspend fun getWorldInfoById(worldInfoId: kotlin.uuid.Uuid): WorldInfo? {
         return withContext(Dispatchers.IO) {
             val entity = worldInfoDao.getWorldInfoById(worldInfoId.toString())
@@ -70,7 +85,7 @@ class WorldInfoServiceImpl(
         return withContext(Dispatchers.IO) {
             try {
                 val jsonString = context.contentResolver.openInputStream(uri)?.use { input ->
-                    input.bufferedReader().readText()
+                    input.readLimited(32 * 1024 * 1024).decodeToString()
                 } ?: return@withContext Result.failure(Exception("Cannot read file"))
                 val fallbackName = uri.lastPathSegment
                     ?.substringAfterLast('/')
@@ -117,7 +132,7 @@ class WorldInfoServiceImpl(
     }
 
     private suspend fun importWorldInfoData(jsonString: String, fallbackName: String): Result<WorldInfo> {
-        val worldInfo = TavernWorldInfoCodec.decode(jsonString, fallbackName)
+        val worldInfo = TavernWorldInfoCodec.decode(jsonString, fallbackName).copy(id = Uuid.random())
         val entity = WorldInfoEntity.fromModel(worldInfo)
         worldInfoDao.insertWorldInfo(entity)
         fileStorage.saveWorldInfoJson(worldInfo)
@@ -226,74 +241,17 @@ class WorldInfoServiceImpl(
         recentMessages: List<String>,
         scanDepth: Int
     ): List<WorldInfoEntry> {
-        return withContext(Dispatchers.IO) {
-            val worldInfo = getWorldInfoById(worldInfoId) ?: return@withContext emptyList()
-            
-            // 只扫描最近的N条消息
-            val messagesToScan = recentMessages.takeLast(scanDepth)
-            val combinedText = messagesToScan.joinToString(" ")
-            
-            // 过滤启用的条目
-            val enabledEntries = worldInfo.entries.filter { it.enabled }
-            
-            // 分离常量条目和条件条目
-            val constantEntries = enabledEntries.filter { it.constant }
-            val conditionalEntries = enabledEntries.filter { !it.constant }
-            
-            // 匹配条件条目
-            val matchedConditional = matchEntries(conditionalEntries, combinedText)
-            
-            // 合并结果并按order排序
-            (constantEntries + matchedConditional).sortedBy { it.order }
+        return withContext(Dispatchers.Default) {
+            val book = getWorldInfoById(worldInfoId) ?: return@withContext emptyList()
+            WorldInfoScanner(recentMessages).scan(book.copy(scanDepth = scanDepth)).sortedBy { it.order }
         }
     }
-    
-    override fun isEntryMatched(entry: WorldInfoEntry, text: String): Boolean {
-        if (!entry.enabled) return false
-        
-        val keys = entry.getAllKeys()
-        if (keys.isEmpty()) return false
-        
-        val lowerText = text.lowercase()
-        
-        return when (entry.probability) {
-            0f -> false
-            1f -> checkKeysMatch(keys, lowerText, entry)
-            else -> {
-                // 概率触发
-                if (Math.random() > entry.probability) {
-                    false
-                } else {
-                    checkKeysMatch(keys, lowerText, entry)
-                }
-            }
-        }
-    }
-    
+
+    override fun isEntryMatched(entry: WorldInfoEntry, text: String): Boolean =
+        WorldInfoScanner(listOf(text)).matches(entry)
+
     override fun matchEntries(entries: List<WorldInfoEntry>, text: String): List<WorldInfoEntry> {
-        return entries.filter { entry ->
-            isEntryMatched(entry, text)
-        }
-    }
-    
-    /**
-     * 检查关键词是否匹配(支持AND/OR逻辑)
-     */
-    private fun checkKeysMatch(keys: List<String>, text: String, entry: WorldInfoEntry): Boolean {
-        if (keys.isEmpty()) return false
-        
-        return when (entry.keys.size) {
-            0 -> {
-                // 只有主关键词
-                text.contains(entry.key.lowercase())
-            }
-            else -> {
-                // 有多个关键词,根据逻辑判断
-                when (SelectiveLogic.OR) { // TODO: 从worldInfo获取selectiveLogic
-                    SelectiveLogic.AND -> keys.all { key -> text.contains(key.lowercase()) }
-                    SelectiveLogic.OR -> keys.any { key -> text.contains(key.lowercase()) }
-                }
-            }
-        }
+        val scanner = WorldInfoScanner(listOf(text))
+        return entries.filter { scanner.matches(it) }
     }
 }

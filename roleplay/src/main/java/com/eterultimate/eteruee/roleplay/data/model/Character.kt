@@ -3,6 +3,7 @@ package com.eterultimate.eteruee.roleplay.data.model
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Contextual
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 import java.time.Instant
 import kotlin.uuid.Uuid
 
@@ -38,7 +39,10 @@ data class Character(
     // SillyTavern V2/V3 embedded character book. Kept as JSON to avoid dropping vendor-specific fields.
     val characterBook: JsonElement? = null,
     // 扩展字段(透传,保持兼容性)
-    val extensions: Map<String, JsonElement> = emptyMap()
+    val extensions: Map<String, JsonElement> = emptyMap(),
+    val groupOnlyGreetings: List<String> = emptyList(),
+    // Original key order and unknown values only, without duplicating large card fields.
+    val tavernLayout: JsonObject? = null
 ) {
     /**
      * 获取显示名称,如果为空则返回默认值

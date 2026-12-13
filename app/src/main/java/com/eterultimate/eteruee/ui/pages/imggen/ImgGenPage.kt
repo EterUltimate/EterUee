@@ -59,6 +59,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -69,6 +70,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import com.eterultimate.eteruee.ui.pages.setting.components.MediaSettingsButton
+import okhttp3.OkHttpClient
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -153,7 +159,7 @@ fun ImageGenPage(
                     IconButton(onClick = vm::startNewSession) {
                         Icon(
                             imageVector = HugeIcons.Add01,
-                            contentDescription = "New session"
+                            contentDescription = stringResource(R.string.media_creation_page_new_session)
                         )
                     }
                 }
@@ -290,18 +296,14 @@ private fun ImageGenScreen(
                     (0 until minOf(2, currentGeneratedImages.size)).forEach { index ->
                         val image = currentGeneratedImages[index]
                         var showPreview by remember { mutableStateOf(false) }
-                        AsyncImage(
-                            model = File(image.filePath),
-                            contentDescription = null,
-                            modifier = Modifier
-                                .weight(1f)
-                                .aspectRatio(1f)
-                                .clip(RoundedCornerShape(0.dp))
-                                .clickable { showPreview = true },
-                            contentScale = ContentScale.Crop
+                        GeneratedMediaThumbnail(
+                            image.filePath,
+                            Modifier.weight(1f).aspectRatio(1f).clickable { showPreview = true }
                         )
 
-                        if (showPreview) {
+                        if (showPreview && image.filePath.endsWith(".mp4")) {
+                            VideoPreview(image.filePath) { showPreview = false }
+                        } else if (showPreview) {
                             ImagePreviewDialog(
                                 images = listOf(File(image.filePath).toUri().toString()),
                                 onDismissRequest = { showPreview = false },
@@ -358,6 +360,8 @@ private fun InputBar(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val client = koinInject<OkHttpClient>()
+    val generation = remember(client) { MediaGeneration(client) }
     val imagePickerLauncher =
         rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { selectedUris ->
             if (selectedUris.isNotEmpty()) {
@@ -384,7 +388,7 @@ private fun InputBar(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        if (referenceImages.isNotEmpty()) {
+        if (!isVideoMode && referenceImages.isNotEmpty()) {
             ReferenceImagesRow(
                 images = referenceImages,
                 onRemove = vm::removeReferenceImage
@@ -411,7 +415,7 @@ private fun InputBar(
         ) {
             ModelSelector(
                 modelId = if (isVideoMode) settings.videoGenerationModelId else settings.imageGenerationModelId,
-                providers = settings.providers,
+                providers = settings.providers + settings.mediaGenerationProviders.map { it.pickerEntry() },
                 type = if (isVideoMode) ModelType.VIDEO else ModelType.IMAGE,
                 onlyIcon = true,
                 onSelect = { model ->
@@ -440,7 +444,7 @@ private fun InputBar(
                 ) {
                     Icon(
                         imageVector = HugeIcons.VideoReplay,
-                        contentDescription = "Toggle video mode",
+                        contentDescription = stringResource(R.string.sync_provider_toggle_video),
                         tint = if (isVideoMode) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.size(20.dp)
                     )
@@ -450,15 +454,15 @@ private fun InputBar(
             IconButton(
                 onClick = onShowSettings
             ) {
-                Icon(HugeIcons.Tools, null)
+                Icon(HugeIcons.Tools, stringResource(R.string.settings))
             }
 
-            IconButton(
+            if (!isVideoMode) IconButton(
                 onClick = { imagePickerLauncher.launch("image/*") }
             ) {
                 Icon(
                     imageVector = HugeIcons.Add01,
-                    contentDescription = "Add reference image"
+                    contentDescription = stringResource(R.string.media_creation_page_add_reference_image)
                 )
             }
 
@@ -468,7 +472,7 @@ private fun InputBar(
             Surface(
                 onClick = {
                     if (!isGenerating) {
-                        vm.generateImage()
+                        vm.generate(settings, generation)
                     } else {
                         vm.cancelGeneration()
                     }
@@ -488,7 +492,13 @@ private fun InputBar(
                 ) {
                     Icon(
                         imageVector = if (isGenerating) HugeIcons.Cancel01 else HugeIcons.ArrowUp02,
-                        contentDescription = stringResource(R.string.imggen_page_generate_image),
+                        contentDescription = stringResource(
+                            when {
+                                isGenerating -> R.string.imggen_page_cancel
+                                isVideoMode -> R.string.sync_provider_video_generate
+                                else -> R.string.imggen_page_generate_image
+                            }
+                        ),
                         tint = when {
                             isGenerating -> MaterialTheme.colorScheme.onErrorContainer
                             !canSend -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
@@ -559,6 +569,7 @@ private fun ImageGalleryScreen(
 ) {
     val generatedImages = vm.generatedImages.collectAsLazyPagingItems()
     val context = LocalContext.current
+    val resources by rememberUpdatedState(LocalResources.current)
     val filesManager: FilesManager = koinInject()
     val clipboardManager = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
@@ -713,13 +724,9 @@ private fun ImageGalleryScreen(
                             ) {
                                 Column {
                                     Box {
-                                        AsyncImage(
-                                            model = File(it.filePath),
-                                            contentDescription = null,
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .aspectRatio(1f),
-                                            contentScale = ContentScale.Crop
+                                        GeneratedMediaThumbnail(
+                                            it.filePath,
+                                            Modifier.fillMaxWidth().aspectRatio(1f)
                                         )
                                         if (selectionMode) {
                                             Checkbox(
@@ -764,7 +771,7 @@ private fun ImageGalleryScreen(
                                             ) {
                                                 Icon(
                                                     imageVector = HugeIcons.Copy01,
-                                                    contentDescription = "Copy prompt",
+                                                    contentDescription = stringResource(R.string.media_creation_page_copy_prompt),
                                                     modifier = Modifier.size(16.dp)
                                                 )
                                             }
@@ -773,14 +780,18 @@ private fun ImageGalleryScreen(
                                                 onClick = {
                                                     scope.launch {
                                                         try {
-                                                            filesManager.saveMessageImage(context, "file://${it.filePath}")
+                                                            if (it.filePath.endsWith(".mp4")) {
+                                                                saveVideo(context, File(it.filePath))
+                                                            } else {
+                                                                filesManager.saveMessageImage(context, "file://${it.filePath}")
+                                                            }
                                                             toaster.show(
-                                                                message = context.getString(R.string.imggen_page_image_saved_success),
+                                                                message = resources.getString(R.string.imggen_page_image_saved_success),
                                                                 type = ToastType.Success
                                                             )
                                                         } catch (e: Exception) {
                                                             toaster.show(
-                                                                message = context.getString(
+                                                                message = resources.getString(
                                                                     R.string.imggen_page_save_failed,
                                                                     e.message
                                                                 ),
@@ -814,7 +825,9 @@ private fun ImageGalleryScreen(
                                 }
                             }
 
-                            if (showPreview) {
+                            if (showPreview && it.filePath.endsWith(".mp4")) {
+                                VideoPreview(it.filePath) { showPreview = false }
+                            } else if (showPreview) {
                                 ImagePreviewDialog(
                                     images = listOf(it.filePath),
                                     onDismissRequest = { showPreview = false }
@@ -853,7 +866,8 @@ private fun SettingsBottomSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 8.dp)
-                .imePadding(),
+                .imePadding()
+                .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Text(
@@ -862,15 +876,31 @@ private fun SettingsBottomSheet(
                 fontWeight = FontWeight.Bold
             )
 
+            MediaSettingsButton(settings) { update ->
+                scope.launch { vm.settingsStore.update(update) }
+            }
+
             if (isVideoMode) {
+                val remoteReference by vm.remoteReference.collectAsStateWithLifecycle()
+                if (settings.mediaGenerationProviders.any { entry ->
+                    entry.models.any { it.id == settings.videoGenerationModelId }
+                }) {
+                    OutlinedTextField(
+                        value = remoteReference,
+                        onValueChange = { vm.remoteReference.value = it },
+                        label = { Text(stringResource(R.string.sync_provider_reference_url)) },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                    )
+                }
                 // Video model selection
                 FormItem(
-                    label = { Text("Video Model") },
-                    description = { Text("Select a video generation model") }
+                    label = { Text(stringResource(R.string.sync_provider_video_model)) },
+                    description = { Text(stringResource(R.string.sync_provider_video_choose)) }
                 ) {
                     ModelSelector(
                         modelId = settings.videoGenerationModelId,
-                        providers = settings.providers,
+                        providers = settings.providers + settings.mediaGenerationProviders.map { it.pickerEntry() },
                         type = ModelType.VIDEO,
                         onlyIcon = false,
                         onSelect = { model ->
@@ -885,8 +915,8 @@ private fun SettingsBottomSheet(
 
                 // Video duration
                 FormItem(
-                    label = { Text("Duration (seconds)") },
-                    description = { Text("Video duration: 3-10 seconds") }
+                    label = { Text(stringResource(R.string.sync_provider_duration)) },
+                    description = { Text(stringResource(R.string.sync_provider_video_seconds)) }
                 ) {
                     OutlinedNumberInput(
                         value = videoDuration,
@@ -897,8 +927,8 @@ private fun SettingsBottomSheet(
 
                 // Video resolution
                 FormItem(
-                    label = { Text("Resolution") },
-                    description = { Text("Output video resolution") }
+                    label = { Text(stringResource(R.string.sync_provider_size)) },
+                    description = { Text(stringResource(R.string.sync_provider_video_size)) }
                 ) {
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -916,8 +946,8 @@ private fun SettingsBottomSheet(
 
                 // Video aspect ratio
                 FormItem(
-                    label = { Text("Aspect Ratio") },
-                    description = { Text("Output video aspect ratio") }
+                    label = { Text(stringResource(R.string.sync_provider_aspect)) },
+                    description = { Text(stringResource(R.string.sync_provider_video_ratio)) }
                 ) {
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -935,8 +965,8 @@ private fun SettingsBottomSheet(
 
                 // Generate audio
                 FormItem(
-                    label = { Text("Generate Audio") },
-                    description = { Text("Add AI-generated audio to the video") }
+                    label = { Text(stringResource(R.string.sync_provider_audio)) },
+                    description = { Text(stringResource(R.string.sync_provider_video_audio)) }
                 ) {
                     FilterChip(
                         selected = generateAudio,
@@ -952,7 +982,7 @@ private fun SettingsBottomSheet(
                 ) {
                     ModelSelector(
                         modelId = settings.imageGenerationModelId,
-                        providers = settings.providers,
+                        providers = settings.providers + settings.mediaGenerationProviders.map { it.pickerEntry() },
                         type = ModelType.IMAGE,
                         onlyIcon = false,
                         onSelect = { model ->
@@ -1010,3 +1040,53 @@ private fun SettingsBottomSheet(
     }
 }
 
+@Composable
+private fun GeneratedMediaThumbnail(path: String, modifier: Modifier) {
+    if (path.endsWith(".mp4")) {
+        Box(modifier, contentAlignment = Alignment.Center) {
+            Icon(HugeIcons.VideoReplay, stringResource(R.string.sync_provider_video), Modifier.size(46.dp))
+        }
+    } else {
+        AsyncImage(model = File(path), contentDescription = null, modifier = modifier, contentScale = ContentScale.Crop)
+    }
+}
+
+@Composable
+private fun VideoPreview(path: String, dismiss: () -> Unit) {
+    Dialog(onDismissRequest = dismiss) {
+        AndroidView(
+            factory = { context ->
+                android.widget.VideoView(context).apply {
+                    setMediaController(android.widget.MediaController(context))
+                    setVideoPath(path)
+                    setOnPreparedListener { start() }
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+            onRelease = { it.stopPlayback() }
+        )
+    }
+}
+
+private suspend fun saveVideo(context: android.content.Context, file: File) = withContext(Dispatchers.IO) {
+    val resolver = context.contentResolver
+    val values = android.content.ContentValues().apply {
+        put(android.provider.MediaStore.Video.Media.DISPLAY_NAME, file.name)
+        put(android.provider.MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+        if (android.os.Build.VERSION.SDK_INT >= 29) put(android.provider.MediaStore.MediaColumns.IS_PENDING, 1)
+    }
+    val uri = requireNotNull(resolver.insert(android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values))
+    try {
+        requireNotNull(resolver.openOutputStream(uri)).use { output ->
+            file.inputStream().use { it.copyTo(output) }
+        }
+        if (android.os.Build.VERSION.SDK_INT >= 29) {
+            values.clear()
+            values.put(android.provider.MediaStore.MediaColumns.IS_PENDING, 0)
+            resolver.update(uri, values, null, null)
+        }
+    } catch (e: Throwable) {
+        resolver.delete(uri, null, null)
+        throw e
+    }
+}

@@ -1,5 +1,7 @@
 package com.eterultimate.eteruee.ui.components.message
 
+import com.eterultimate.eteruee.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
@@ -38,7 +40,7 @@ fun ChatMessageBranchSelector(
         if (node.messages.size > 1) {
             Icon(
                 imageVector = HugeIcons.ArrowLeft01,
-                contentDescription = "Prev",
+                contentDescription = stringResource(R.string.chat_message_previous_branch),
                 modifier = Modifier
                     .clip(RoundedCornerShape(0.dp))
                     .alpha(if (node.selectIndex == 0) 0.5f else 1f)
@@ -66,7 +68,7 @@ fun ChatMessageBranchSelector(
 
             Icon(
                 imageVector = HugeIcons.ArrowRight01,
-                contentDescription = "Next",
+                contentDescription = stringResource(R.string.chat_message_next_branch),
                 modifier = Modifier
                     .clip(RoundedCornerShape(0.dp))
                     .alpha(if (node.selectIndex == node.messages.lastIndex) 0.5f else 1f)

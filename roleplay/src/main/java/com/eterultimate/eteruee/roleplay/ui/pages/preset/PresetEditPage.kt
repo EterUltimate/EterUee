@@ -126,6 +126,10 @@ fun PresetEditPage(
                 onTypeChange = viewModel::updateType
             )
 
+            ParameterCard(title = "提示词与工具") {
+                PromptEditor(uiState.preset, viewModel::updatePrompts)
+            }
+
             ParameterCard(title = "采样") {
                 SliderParameter(
                     label = "Temperature",

@@ -23,6 +23,9 @@ export interface RoleplayCharacter {
   chatCount: number;
 }
 
+export type CompletionMode = "CHAT" | "GENERIC" | "LLAMA_CPP" | "OLLAMA" | "TABBY" | "APHRODITE" | "HUGGINGFACE";
+export type ReasoningLevel = "off" | "auto" | "low" | "medium" | "high" | "xhigh" | "max";
+
 export interface RoleplayChatMetadata {
   chatId: string;
   characterId: string;
@@ -36,6 +39,14 @@ export interface RoleplayChatMetadata {
   pinned: boolean;
   activeBranchId?: string | null;
   rootNodes: string[];
+  generation?: {
+    completionMode?: CompletionMode;
+    reasoningLevel?: ReasoningLevel;
+    presetId?: string | null;
+    worldIds?: string[];
+    temperature?: number;
+    maxTokens?: number;
+  };
 }
 
 export interface RoleplayChatMessage {
@@ -200,10 +211,26 @@ export interface GenerateRoleplayRequest {
   temperature?: number;
   maxTokens?: number;
   userMessage?: string | null;
+  presetId?: string;
+  worldInfoIds?: string[];
+  includePreview?: boolean;
+  completionMode?: CompletionMode;
+  reasoningLevel?: ReasoningLevel;
+}
+
+export interface RoleplayPreview {
+  payload: {
+    model: string;
+    messages: Array<{ role: string; parts: Array<Record<string, unknown>> }>;
+    tools: Array<{ name: string; description: string }>;
+  };
+  sources: string[];
+  toolSources: Record<string, string>;
 }
 
 export interface RoleplayGenerationEvent {
-  type: "delta" | "complete" | "error";
+  type: "request" | "delta" | "complete" | "tool_call" | "error";
+  preview?: RoleplayPreview | null;
   delta?: string | null;
   message?: RoleplayChatMessage | null;
   error?: string | null;

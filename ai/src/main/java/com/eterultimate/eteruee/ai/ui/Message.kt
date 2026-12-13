@@ -35,11 +35,11 @@ data class UIMessage(
     val isSynthetic: Boolean = false,
 ) {
     private fun appendChunk(chunk: MessageChunk): UIMessage {
-        val choice = chunk.choices.getOrNull(0)
-        val message = choice?.delta ?: choice?.message
+        val choice = chunk.choices.firstOrNull() ?: return this
+        val message = choice.delta ?: choice.message
         return message?.let { delta ->
             // Handle Parts
-            var newParts = delta.parts.fold(parts) { acc, deltaPart ->
+            var newParts = delta.parts.foldIndexed(parts) { index, acc, deltaPart ->
                 when (deltaPart) {
                     is UIMessagePart.Text -> {
                         // Skip empty text deltas
@@ -59,7 +59,9 @@ data class UIMessage(
 
                     is UIMessagePart.Image -> {
                         val lastPart = acc.lastOrNull()
-                        if (lastPart is UIMessagePart.Image) {
+                        if (deltaPart.url.startsWith("data:", ignoreCase = true)) {
+                            acc + deltaPart
+                        } else if (choice.delta != null && index == 0 && lastPart is UIMessagePart.Image) {
                             // Append to the last Image part (for streaming base64)
                             acc.dropLast(1) + lastPart.copy(
                                 url = lastPart.url + deltaPart.url,
@@ -72,15 +74,7 @@ data class UIMessage(
                                 ?.jsonPrimitive
                                 ?.contentOrNull
                                 ?: "image/png"
-                            val url = if (deltaPart.url.startsWith("data:", ignoreCase = true)) {
-                                deltaPart.url
-                            } else {
-                                "data:$mime;base64,${deltaPart.url}"
-                            }
-                            acc + UIMessagePart.Image(
-                                url = url,
-                                metadata = deltaPart.metadata,
-                            )
+                            acc + deltaPart.copy(url = "data:$mime;base64,${deltaPart.url}")
                         }
                     }
 

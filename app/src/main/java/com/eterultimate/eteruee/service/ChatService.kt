@@ -46,7 +46,7 @@ import com.eterultimate.eteruee.ai.ui.UIMessage
 import com.eterultimate.eteruee.ai.ui.UIMessagePart
 import com.eterultimate.eteruee.ai.ui.canResumeToolExecution
 import com.eterultimate.eteruee.ai.ui.finishPendingTools
-import com.eterultimate.eteruee.ai.ui.finishReasoning
+import com.eterultimate.eteruee.ai.ui.finishStreamingParts
 import com.eterultimate.eteruee.ai.ui.isEmptyInputMessage
 import com.eterultimate.eteruee.common.android.Logging
 import com.eterultimate.eteruee.AppScope
@@ -639,7 +639,7 @@ class ChatService(
                 // 可能被取消了，或者意外结束，兜底更新
                 val updatedConversation = getConversationFlow(conversationId).value.copy(
                     messageNodes = getConversationFlow(conversationId).value.messageNodes.map { node ->
-                        node.copy(messages = node.messages.map { it.finishReasoning() })
+                        node.copy(messages = node.messages.map { it.finishStreamingParts() })
                     },
                     updateAt = Instant.now()
                 )

@@ -201,23 +201,16 @@ data class UIMessage(
 }
 
 private fun List<UIMessagePart>.appendImage(image: UIMessagePart.Image): List<UIMessagePart> {
-    val streamId = image.streamId
-    val index = if (streamId.isNullOrBlank()) -1 else indexOfLast {
-        it is UIMessagePart.Image && it.streamId == streamId
+    val part = if (image.url.isEmpty() || image.url.startsWith("data:", ignoreCase = true)) {
+        image
+    } else {
+        val mime = image.metadata?.get("mimeType")?.jsonPrimitive?.contentOrNull ?: "image/png"
+        image.copy(url = "data:$mime;base64,${image.url}")
     }
-    val previous = getOrNull(index) as? UIMessagePart.Image
-    val metadata = image.metadata ?: previous?.metadata
-    val url = when {
-        image.url.startsWith("data:", ignoreCase = true) -> image.url
-        !previous?.url.isNullOrEmpty() -> previous.url + image.url
-        image.url.isEmpty() -> ""
-        else -> {
-            val mime = metadata?.get("mimeType")?.jsonPrimitive?.contentOrNull ?: "image/png"
-            "data:$mime;base64,${image.url}"
-        }
-    }
-    val part = image.copy(url = url, metadata = metadata)
+    val streamId = image.streamId?.takeIf { it.isNotBlank() } ?: return this + part
+    val index = indexOfLast { it is UIMessagePart.Image && it.streamId == streamId }
     if (index < 0) return this + part
+    if (part.url.isEmpty()) return this
     return toMutableList().apply { set(index, part) }
 }
 
@@ -371,10 +364,16 @@ fun List<UIMessagePart>.toSortedMessageParts(): List<UIMessagePart> {
     }
 }
 
-fun UIMessage.finishReasoning(): UIMessage {
+fun UIMessage.finishStreamingParts(): UIMessage {
     return copy(
-        parts = parts.map { part ->
+        parts = parts.mapNotNull { part ->
             when (part) {
+                is UIMessagePart.Image -> when {
+                    part.streamId == null -> part
+                    part.url.isEmpty() -> null
+                    else -> part.copy(streamId = null)
+                }
+
                 is UIMessagePart.Reasoning -> {
                     if (part.finishedAt == null) {
                         part.copy(
@@ -409,7 +408,7 @@ fun UIMessage.finishPendingTools(
     return copy(
         parts = updatedParts,
         finishedAt = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault())
-    ).finishReasoning()
+    ).finishStreamingParts()
 }
 
 /**

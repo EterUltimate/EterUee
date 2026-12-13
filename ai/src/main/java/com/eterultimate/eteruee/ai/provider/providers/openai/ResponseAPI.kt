@@ -437,6 +437,27 @@ class ResponseAPI(
         })
     }
 
+    private fun imageDelta(item: JsonObject, completed: Boolean): MessageChunk? {
+        val id = item["id"]?.jsonPrimitiveOrNull?.contentOrNull?.takeIf { it.isNotBlank() }
+            ?: item["call_id"]?.jsonPrimitiveOrNull?.contentOrNull?.takeIf { it.isNotBlank() }
+        if (!completed && id == null) return null
+        val result = if (completed) {
+            item["result"]?.jsonPrimitiveOrNull?.contentOrNull?.takeIf { it.isNotBlank() }
+                ?: error("result not found")
+        } else {
+            ""
+        }
+        val delta = UIMessage(
+            role = MessageRole.ASSISTANT,
+            parts = listOf(UIMessagePart.Image(url = result, streamId = id))
+        )
+        return MessageChunk(
+            id = id.orEmpty(),
+            model = "",
+            choices = listOf(UIMessageChoice(index = 0, delta = delta, message = null, finishReason = null))
+        )
+    }
+
     internal fun parseResponseDelta(jsonObject: JsonObject): MessageChunk? {
         val chunkType = jsonObject["type"]?.jsonPrimitive?.content ?: error("chunk type not found")
 
@@ -486,6 +507,7 @@ class ResponseAPI(
             "response.output_item.added" -> {
                 val item = jsonObject["item"]?.jsonObject ?: error("chunk item not found")
                 val type = item["type"]?.jsonPrimitive?.content ?: error("chunk type not found")
+                if (type == "image_generation_call") return imageDelta(item, completed = false)
                 // function_call 的 item.id 在规范中是可选的，只有 call_id 必填，部分兼容网关不带 id
                 val id = item["id"]?.jsonPrimitive?.contentOrNull
                     ?: item["call_id"]?.jsonPrimitive?.contentOrNull
@@ -541,28 +563,13 @@ class ResponseAPI(
                             )
                         )
                     )
-                } else if (type == "image_generation_call") {
-                    return MessageChunk(
-                        id = id,
-                        model = "",
-                        choices = listOf(
-                            UIMessageChoice(
-                                index = 0,
-                                delta = UIMessage(
-                                    role = MessageRole.ASSISTANT,
-                                    parts = listOf(UIMessagePart.Image(url = "", streamId = id))
-                                ),
-                                message = null,
-                                finishReason = null
-                            )
-                        )
-                    )
                 }
             }
 
             "response.output_item.done" -> {
                 val item = jsonObject["item"]?.jsonObject ?: error("chunk item not found")
                 val type = item["type"]?.jsonPrimitive?.content ?: error("chunk type not found")
+                if (type == "image_generation_call") return imageDelta(item, completed = true)
                 // function_call 的 item.id 在规范中是可选的，只有 call_id 必填，部分兼容网关不带 id
                 val id = item["id"]?.jsonPrimitive?.contentOrNull
                     ?: item["call_id"]?.jsonPrimitive?.contentOrNull
@@ -591,25 +598,6 @@ class ResponseAPI(
                                     )
                                 ),
                                 finishReason = null,
-                            )
-                        )
-                    )
-                } else if (type == "image_generation_call") {
-                    val result = item["result"]?.jsonPrimitive?.content ?: error("result not found")
-                    return MessageChunk(
-                        id = id,
-                        model = "",
-                        choices = listOf(
-                            UIMessageChoice(
-                                index = 0,
-                                delta = UIMessage(
-                                    role = MessageRole.ASSISTANT,
-                                    parts = listOf(
-                                        UIMessagePart.Image(url = result, streamId = id)
-                                    )
-                                ),
-                                message = null,
-                                finishReason = null
                             )
                         )
                     )
